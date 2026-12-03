@@ -1,1 +1,5 @@
 node_modules
+.agent 
+AGENTS.md
+GEMINI.md
+.gitignore
