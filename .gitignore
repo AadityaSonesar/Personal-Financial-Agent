@@ -1,5 +1,16 @@
-node_modules
-.agent 
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+build/
+
+# env & os
+.env*
+.DS_Store
+
+# local agent config & docs
+.agent/
 AGENTS.md
 GEMINI.md
-.gitignore

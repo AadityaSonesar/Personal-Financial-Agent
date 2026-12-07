@@ -1,3 +1,0 @@
-module.exports=[(()=>{"use strict";return[73348,a=>{var b=a.i(7997),c=a.i(27036);a.s(["default",0,function(){return(0,b.jsx)(c.default,{})}])},82199,a=>{let b=(0,a.i(11857).registerClientReference)(function(){throw Error("Attempted to call the default export of [project]/src/components/LandingPage.jsx from the server, but it's on the client. It's not possible to invoke a client function from the server, it can only be rendered as a Component or passed to props of a Client Component.")},"[project]/src/components/LandingPage.jsx","default");a.s(["default",0,b])},27036,a=>{var b=a.i(82199);a.n(b)}]})(),23475,function(a){a.n(a.i(73348))}];
-
-//# sourceMappingURL=src_19wb_-sbqwafz._.js.map
