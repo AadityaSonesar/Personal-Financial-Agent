@@ -2,129 +2,34 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useGlassCards } from '../hooks/useLiquidGlass.js';
 import { isDarkScheme, subscribeTheme } from '../utils/theme.js';
 import FluidCursor from './FluidCursor.jsx';
 import Navbar from './Navbar.jsx';
+import PdfImportModal from './PdfImportModal.jsx';
 
 const DASH_LINKS = [
   { href: '#overview', label: 'Overview' },
   { href: '#growth', label: 'Growth' },
+  { href: '#insights', label: 'AI Insights' },
   { href: '#recent-activity', label: 'Recent activity' },
 ];
 
-const KPIS = [
-  {
-    id: 'balance',
-    label: 'Balance',
-    value: '₹2,48,500',
-    delta: '+6.4%',
-    positive: true,
-    tone: 'green',
-    history: [192000, 204000, 211000, 224500, 233000, 248500],
-  },
-  {
-    id: 'expenses',
-    label: 'Expenses',
-    value: '₹46,850',
-    delta: '-2.4%',
-    positive: false,
-    tone: 'red',
-    history: [52400, 50100, 48900, 49400, 48000, 46850],
-  },
-  {
-    id: 'income',
-    label: 'Income',
-    value: '₹95,000',
-    delta: '+4.1%',
-    positive: true,
-    tone: 'green',
-    history: [86000, 88500, 91200, 91200, 92000, 95000],
-  },
-  {
-    id: 'health',
-    label: 'Financial Health',
-    value: '84 / 100',
-    delta: '+5 pts',
-    positive: true,
-    tone: 'green',
-    history: [71, 74, 76, 79, 81, 84],
-  },
-];
-
-const GROWTH_SERIES = {
-  '7d': {
-    delta: '+8.4%',
-    max: 25000,
-    ticks: ['25k', '20k', '15k', '10k', '5k'],
-    points: [
-      { label: 'Mon', full: 'Mar 24', income: 12000, expense: 6400 },
-      { label: 'Tue', full: 'Mar 25', income: 14500, expense: 8200 },
-      { label: 'Wed', full: 'Mar 26', income: 18400, expense: 7100 },
-      { label: 'Thu', full: 'Mar 27', income: 11200, expense: 6800 },
-      { label: 'Fri', full: 'Mar 28', income: 23500, expense: 9400 },
-      { label: 'Sat', full: 'Mar 29', income: 6200, expense: 5300 },
-      { label: 'Sun', full: 'Mar 30', income: 9200, expense: 3650 },
-    ],
-  },
-  '1m': {
-    delta: '+11.2%',
-    max: 40000,
-    ticks: ['40k', '30k', '20k', '10k', '5k'],
-    points: [
-      { label: 'W1', full: 'Week 1', income: 32000, expense: 14200 },
-      { label: 'W2', full: 'Week 2', income: 19500, expense: 11800 },
-      { label: 'W3', full: 'Week 3', income: 26400, expense: 9900 },
-      { label: 'W4', full: 'Week 4', income: 36800, expense: 10950 },
-      { label: 'W5', full: 'Week 5', income: 14200, expense: 6400 },
-      { label: 'W6', full: 'Week 6', income: 22100, expense: 8700 },
-      { label: 'W7', full: 'Week 7', income: 28900, expense: 9200 },
-    ],
-  },
-  '3m': {
-    delta: '+14.6%',
-    max: 110000,
-    ticks: ['110k', '85k', '60k', '35k', '10k'],
-    points: [
-      { label: 'Oct', full: 'October', income: 86000, expense: 52400 },
-      { label: 'Nov', full: 'November', income: 88500, expense: 50100 },
-      { label: 'Dec', full: 'December', income: 91200, expense: 48900 },
-      { label: 'Jan', full: 'January', income: 92000, expense: 49400 },
-      { label: 'Feb', full: 'February', income: 95000, expense: 48000 },
-      { label: 'Mar', full: 'March', income: 95000, expense: 46850 },
-      { label: 'Proj', full: 'April Est.', income: 98500, expense: 44200 },
-    ],
-  },
-};
-
-const EXPENSE_CATEGORIES = [
-  { name: 'Groceries', amount: 15930, pct: 34, key: 'green' },
-  { name: 'Housing & Utilities', amount: 13120, pct: 28, key: 'red' },
-  { name: 'Food delivery', amount: 7960, pct: 17, key: 'yellow' },
-  { name: 'Transport', amount: 5620, pct: 12, key: 'blue' },
-  { name: 'Subscriptions', amount: 4220, pct: 9, key: 'muted' },
-];
-
-const TRANSACTIONS = [
-  { id: '1', date: '28/03/2026', iso: '2026-03-28', desc: 'Monthly Salary Credit', category: 'Income', type: 'Credit', amount: 95000, party: 'Employer Payroll', status: 'Completed' },
-  { id: '2', date: '27/03/2026', iso: '2026-03-27', desc: 'Grocery Restock', category: 'Groceries', type: 'Debit', amount: 2480, party: 'Blinkit', status: 'Completed' },
-  { id: '3', date: '25/03/2026', iso: '2026-03-25', desc: 'Electricity & Fiber', category: 'Housing & Utilities', type: 'Debit', amount: 3420, party: 'BESCOM / ACT', status: 'Completed' },
-  { id: '4', date: '23/03/2026', iso: '2026-03-23', desc: 'Cloud & Media Bundle', category: 'Subscriptions', type: 'Debit', amount: 899, party: 'Apple / Spotify', status: 'Scheduled' },
-  { id: '5', date: '21/03/2026', iso: '2026-03-21', desc: 'Dinner Delivery', category: 'Food delivery', type: 'Debit', amount: 1150, party: 'Swiggy', status: 'Completed' },
-  { id: '6', date: '18/03/2026', iso: '2026-03-18', desc: 'Freelance Advisory', category: 'Income', type: 'Credit', amount: 12500, party: 'Studio Client', status: 'Pending' },
-  { id: '7', date: '15/03/2026', iso: '2026-03-15', desc: 'Metro & Cab Rides', category: 'Transport', type: 'Debit', amount: 620, party: 'Uber / Namma', status: 'Completed' },
-];
-
-const formatINR = (n) => `₹${Math.abs(n).toLocaleString('en-IN')}`;
+const formatINR = (n) => `₹${Math.round(Math.abs(n)).toLocaleString('en-IN')}`;
+const formatPaiseINR = (paise) => formatINR((Number(paise) || 0) / 100);
+const formatNet = (net) => `${net >= 0 ? '+' : '-'}${formatINR(net)}`;
 
 function Sparkline({ data, stroke, fill }) {
+  if (!data || data.length === 0) return null;
+  const series = data.length === 1 ? [data[0], data[0]] : data;
   const w = 136;
   const h = 56;
-  const min = Math.min(...data);
-  const max = Math.max(...data);
+  const min = Math.min(...series);
+  const max = Math.max(...series);
   const span = max - min || 1;
-  const pts = data.map((v, i) => [
-    (i / (data.length - 1)) * (w - 8) + 4,
+  const pts = series.map((v, i) => [
+    (i / (series.length - 1)) * (w - 8) + 4,
     h - 6 - ((v - min) / span) * (h - 14),
   ]);
   const linePath = pts.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`).join(' ');
@@ -149,8 +54,11 @@ function Sparkline({ data, stroke, fill }) {
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard({ data }) {
+  const router = useRouter();
   const bentoRef = useRef(null);
+  const deletingRef = useRef(false);
+  const analyzingRef = useRef(false);
   const [dark, setDark] = useState(true);
   const [range, setRange] = useState('7d');
   const [activeBarIdx, setActiveBarIdx] = useState(4);
@@ -160,6 +68,23 @@ export default function Dashboard() {
   const [search, setSearch] = useState('');
   const [filterCat, setFilterCat] = useState('All');
   const [sortBy, setSortBy] = useState('newest');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeNotice, setAnalyzeNotice] = useState(null);
+  const [habitOverride, setHabitOverride] = useState(null);
+  const [updatingDecisionId, setUpdatingDecisionId] = useState(null);
+
+  const hasData = Boolean(data?.ok && data?.hasData);
+  const kpis = data?.kpis ?? [];
+  const growthSeries = data?.growthSeries ?? {};
+  const expenseCategories = data?.expenseCategories ?? [];
+  const transactions = data?.transactions ?? [];
+  const categories = data?.summary?.categories ?? [];
+  const activeHabits = habitOverride || data?.habits || { headline: '', insights: [] };
+  const recurringLeaks = data?.recurringLeaks ?? [];
+  const budgets = data?.budgets ?? [];
+  const decisions = data?.decisions ?? [];
 
   useEffect(() => {
     setDark(isDarkScheme());
@@ -167,6 +92,7 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
+    if (!hasData) return undefined;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setPieAnim({ progress: 1, rotate: 0, scale: 1 });
       return undefined;
@@ -205,7 +131,7 @@ export default function Dashboard() {
     setPieAnim({ progress: 0, rotate: 0, scale: 1 });
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [hasData]);
 
   useGlassCards(bentoRef, ':scope > .dash-glass-card');
 
@@ -213,9 +139,13 @@ export default function Dashboard() {
     ? { green: '#59d499', red: '#ff6363', yellow: '#ffc533', blue: '#57c1ff', muted: '#9c9c9d' }
     : { green: '#157a4b', red: '#c83232', yellow: '#945d00', blue: '#0e6ba8', muted: '#525860' };
 
-  const growth = GROWTH_SERIES[range];
-  const activePoint = growth.points[activeBarIdx] || growth.points[0];
-  const activeSlice = EXPENSE_CATEGORIES[activeSliceIdx] || EXPENSE_CATEGORIES[0];
+  const growth = growthSeries[range] ?? growthSeries['7d'] ?? { delta: '+0.0%', max: 1000, ticks: ['1k'], points: [] };
+  const safeBarIdx = growth.points.length ? Math.min(activeBarIdx, growth.points.length - 1) : 0;
+  const activePoint = growth.points[safeBarIdx] || { full: '—', income: 0, expense: 0 };
+  const activePointNet = activePoint.income - activePoint.expense;
+
+  const safeSliceIdx = expenseCategories.length ? Math.min(activeSliceIdx, expenseCategories.length - 1) : 0;
+  const activeSlice = expenseCategories[safeSliceIdx] || { name: 'No expenses', pct: 0, amount: 0 };
 
   const radius = 82;
   const circumference = 2 * Math.PI * radius;
@@ -223,7 +153,7 @@ export default function Dashboard() {
 
   const visibleTransactions = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = TRANSACTIONS.filter((tx) => {
+    const list = transactions.filter((tx) => {
       if (filterCat !== 'All' && tx.category !== filterCat) return false;
       if (q && !tx.desc.toLowerCase().includes(q) && !tx.party.toLowerCase().includes(q) && !tx.category.toLowerCase().includes(q)) {
         return false;
@@ -235,7 +165,99 @@ export default function Dashboard() {
       if (sortBy === 'low') return a.amount - b.amount;
       return b.iso.localeCompare(a.iso);
     });
-  }, [search, filterCat, sortBy]);
+  }, [transactions, search, filterCat, sortBy]);
+
+  const handleRunAnalysis = async () => {
+    if (!hasData || analyzingRef.current) return;
+
+    analyzingRef.current = true;
+    setAnalyzing(true);
+    setAnalyzeNotice(null);
+
+    try {
+      const res = await fetch('/api/agents/analyze', { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'AI analysis failed.');
+      }
+      if (json.habit) {
+        setHabitOverride(json.habit);
+      }
+      const warnCount = json.guardrail?.warnings?.length ?? 0;
+      const piiCount = json.guardrail?.piiStrippedCount ?? 0;
+      setAnalyzeNotice({
+        type: 'success',
+        text: `AI analysis complete for ${json.latestMonth || 'latest month'} · ${json.budgets?.length ?? 0} budgets calibrated · ${json.decisions?.length ?? 0} decisions · Guardrail: ${warnCount} adjustment(s), ${piiCount} PII stripped.`,
+      });
+      router.refresh();
+    } catch (err) {
+      setAnalyzeNotice({
+        type: 'error',
+        text: err?.message || 'Failed to run AI analysis.',
+      });
+    } finally {
+      analyzingRef.current = false;
+      setAnalyzing(false);
+    }
+  };
+
+  const handleDecisionStatus = async (decisionId, status) => {
+    if (!decisionId || updatingDecisionId) return;
+    setUpdatingDecisionId(decisionId);
+    try {
+      const res = await fetch(`/api/decisions/${decisionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'Failed to update decision.');
+      }
+      router.refresh();
+    } catch (err) {
+      setAnalyzeNotice({
+        type: 'error',
+        text: err?.message || 'Could not update decision status.',
+      });
+    } finally {
+      setUpdatingDecisionId(null);
+    }
+  };
+
+  const handleDeleteAll = async () => {
+    if (!hasData || deletingRef.current) return;
+    const total = data?.summary?.totalCount ?? transactions.length;
+    if (!window.confirm(`Delete all ${total} transactions? This cannot be undone.`)) {
+      return;
+    }
+
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError('');
+
+    try {
+      const res = await fetch('/api/transactions', { method: 'DELETE' });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'Failed to delete transactions.');
+      }
+      setSearch('');
+      setFilterCat('All');
+      router.refresh();
+    } catch (err) {
+      setDeleteError(err?.message || 'Failed to delete transactions.');
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
+    }
+  };
+
+  const badgeText = !data?.ok
+    ? 'Neon DB offline · Auth bypassed'
+    : hasData
+      ? `Neon DB · ${data.summary.totalCount} txns · Auth bypassed`
+      : 'Neon DB · No transactions yet · Auth bypassed';
 
   return (
     <div id="root">
@@ -250,273 +272,464 @@ export default function Dashboard() {
       <main className="dash-shell" id="overview">
         <div className="dash-overview-head">
           <h1>Overview</h1>
-          <span className="dash-badge">Sample data · Auth bypassed</span>
+          <div className="dash-head-actions">
+            <span className="dash-badge">{badgeText}</span>
+            <PdfImportModal />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!hasData || analyzing}
+              onClick={handleRunAnalysis}
+            >
+              {analyzing ? 'Analyzing...' : 'Run AI Analysis'}
+            </button>
+            <button
+              type="button"
+              className="btn dash-btn-danger"
+              disabled={!hasData || deleting}
+              onClick={handleDeleteAll}
+            >
+              {deleting ? 'Deleting...' : 'Delete all'}
+            </button>
+          </div>
         </div>
 
+        {deleteError && <p className="dash-dialog-alert is-error">{deleteError}</p>}
+        {analyzeNotice && (
+          <p className={`dash-dialog-alert ${analyzeNotice.type === 'error' ? 'is-error' : 'is-success'}`}>
+            {analyzeNotice.text}
+          </p>
+        )}
+
         <div className="dash-bento" ref={bentoRef}>
-          {KPIS.map((kpi) => {
-            const stroke = kpi.tone === 'red' ? palette.red : palette.green;
-            return (
-              <article key={kpi.id} className="dash-glass-card dash-kpi-card">
-                <div className="dash-kpi-top">
-                  <div>
-                    <span className="dash-kpi-label">{kpi.label}</span>
-                    <div className="dash-kpi-value-row">
-                      <strong className="dash-kpi-value num">{kpi.value}</strong>
-                      <span className={`dash-delta num ${kpi.positive ? 'pos' : 'neg'}`}>
-                        {kpi.delta}
-                      </span>
+          {!data?.ok ? (
+            <section className="dash-glass-card" style={{ gridColumn: '1 / -1', padding: '24px' }}>
+              <h2>Database connection unavailable</h2>
+              <p style={{ marginTop: '8px', opacity: 0.85 }}>{data?.message}</p>
+              {data?.errorCode === 'DNS_ENOTFOUND' && (
+                <p style={{ marginTop: '10px', opacity: 0.78 }}>
+                  In Windows Settings → Network &amp; internet → Wi-Fi → Hardware properties → DNS server assignment (Manual), set IPv4 DNS to <code>1.1.1.1</code> / <code>8.8.8.8</code> and IPv6 DNS to <code>2606:4700:4700::1111</code> / <code>2001:4860:4860::8888</code> (or leave IPv6 off), then refresh.
+                </p>
+              )}
+            </section>
+          ) : !hasData ? (
+            <section className="dash-glass-card" style={{ gridColumn: '1 / -1', padding: '24px' }}>
+              <h2>No transactions in Neon yet</h2>
+              <p style={{ marginTop: '8px', opacity: 0.85 }}>
+                Run <code>npm run db:seed</code> to populate sample transactions or import a bank statement.
+              </p>
+            </section>
+          ) : (
+            <>
+              {kpis.map((kpi) => {
+                const stroke = kpi.tone === 'red' ? palette.red : palette.green;
+                return (
+                  <article key={kpi.id} className="dash-glass-card dash-kpi-card">
+                    <div className="dash-kpi-top">
+                      <div>
+                        <span className="dash-kpi-label">{kpi.label}</span>
+                        <div className="dash-kpi-value-row">
+                          <strong className="dash-kpi-value num">{kpi.value}</strong>
+                          <span className={`dash-delta num ${kpi.positive ? 'pos' : 'neg'}`}>
+                            {kpi.delta}
+                          </span>
+                        </div>
+                      </div>
                     </div>
+                    <Sparkline data={kpi.history} stroke={stroke} fill={stroke} />
+                  </article>
+                );
+              })}
+
+              <section className="dash-glass-card dash-growth-card" id="growth" aria-labelledby="growth-heading">
+                <div className="dash-card-head">
+                  <div className="dash-card-title">
+                    <h2 id="growth-heading">Spending &amp; Income Growth</h2>
+                    <span className={`dash-delta num ${growth.delta.startsWith('-') ? 'neg' : 'pos'}`}>
+                      {growth.delta}
+                    </span>
+                  </div>
+                  <div className="dash-segmented" role="group" aria-label="Timeframe">
+                    {['7d', '1m', '3m'].map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`dash-seg-btn ${range === key ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setRange(key);
+                          setActiveBarIdx(Math.min(4, (growthSeries[key]?.points?.length ?? 1) - 1));
+                        }}
+                      >
+                        {key}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <Sparkline data={kpi.history} stroke={stroke} fill={stroke} />
-              </article>
-            );
-          })}
 
-          <section className="dash-glass-card dash-growth-card" id="growth" aria-labelledby="growth-heading">
-            <div className="dash-card-head">
-              <div className="dash-card-title">
-                <h2 id="growth-heading">Spending &amp; Income Growth</h2>
-                <span className="dash-delta pos num">{growth.delta}</span>
-              </div>
-              <div className="dash-segmented" role="group" aria-label="Timeframe">
-                {['7d', '1m', '3m'].map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`dash-seg-btn ${range === key ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setRange(key);
-                      setActiveBarIdx(4);
-                    }}
-                  >
-                    {key}
-                  </button>
-                ))}
-              </div>
-            </div>
+                <div className="dash-growth-wrap">
+                  <div className="dash-growth-legend">
+                    <span className="dash-dot-label">
+                      <span className="dash-dot" style={{ background: palette.green }} />
+                      Income
+                    </span>
+                    <span className="dash-dot-label">
+                      <span className="dash-dot" style={{ background: palette.red }} />
+                      Spending
+                    </span>
+                  </div>
 
-            <div className="dash-growth-wrap">
-              <div className="dash-growth-legend">
-                <span className="dash-dot-label">
-                  <span className="dash-dot" style={{ background: palette.green }} />
-                  Income
-                </span>
-                <span className="dash-dot-label">
-                  <span className="dash-dot" style={{ background: palette.red }} />
-                  Spending
-                </span>
-              </div>
+                  <div className="dash-bar-chart">
+                    <div className="dash-y-axis" aria-hidden="true">
+                      {growth.ticks.map((t) => (
+                        <span key={t}>{t}</span>
+                      ))}
+                    </div>
+                    <div className="dash-bars-grid" key={range} onMouseLeave={() => setHoveredBarIdx(null)}>
+                      {growth.points.map((pt, idx) => {
+                        const incH = pt.income > 0 ? Math.max(8, Math.round((pt.income / growth.max) * 100)) : 4;
+                        const expH = pt.expense > 0 ? Math.max(8, Math.round((pt.expense / growth.max) * 100)) : 4;
+                        const peak = Math.max(incH, expH);
+                        const isHovered = hoveredBarIdx === idx;
+                        const edgeClass = idx === 0 ? 'is-left' : idx === growth.points.length - 1 ? 'is-right' : '';
+                        const net = pt.income - pt.expense;
+                        return (
+                          <button
+                            key={`${range}-${pt.label}-${idx}`}
+                            type="button"
+                            className={`dash-bar-col ${safeBarIdx === idx ? 'is-active' : ''}`}
+                            style={{ '--peak': `${peak}%` }}
+                            onMouseEnter={() => {
+                              setActiveBarIdx(idx);
+                              setHoveredBarIdx(idx);
+                            }}
+                            onFocus={() => {
+                              setActiveBarIdx(idx);
+                              setHoveredBarIdx(idx);
+                            }}
+                            onBlur={() => setHoveredBarIdx(null)}
+                            onClick={() => setActiveBarIdx(idx)}
+                            aria-label={`${pt.full}: Income ${formatINR(pt.income)}, Spending ${formatINR(pt.expense)}`}
+                          >
+                            {isHovered && (
+                              <span className={`dash-bar-popover ${edgeClass}`} role="tooltip">
+                                <strong>{pt.full}</strong>
+                                <span className="num">Income <em className="pop-inc">{formatINR(pt.income)}</em></span>
+                                <span className="num">Spending <em className="pop-exp">{formatINR(pt.expense)}</em></span>
+                                <span className="num">Net <em>{formatNet(net)}</em></span>
+                              </span>
+                            )}
+                            <span className="dash-bar-pair">
+                              <span className="dash-bar income" style={{ height: `${incH}%` }} />
+                              <span className="dash-bar expense" style={{ height: `${expH}%` }} />
+                            </span>
+                            <span className="dash-bar-label">{pt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-              <div className="dash-bar-chart">
-                <div className="dash-y-axis" aria-hidden="true">
-                  {growth.ticks.map((t) => (
-                    <span key={t}>{t}</span>
-                  ))}
+                  <div className="dash-tooltip">
+                    <strong>{activePoint.full}</strong>
+                    <span className="num">Income: {formatINR(activePoint.income)}</span>
+                    <span className="num">Spending: {formatINR(activePoint.expense)}</span>
+                    <span className={`dash-delta num ${activePointNet >= 0 ? 'pos' : 'neg'}`}>
+                      Net {formatNet(activePointNet)}
+                    </span>
+                  </div>
                 </div>
-                <div className="dash-bars-grid" key={range} onMouseLeave={() => setHoveredBarIdx(null)}>
-                  {growth.points.map((pt, idx) => {
-                    const incH = Math.max(8, Math.round((pt.income / growth.max) * 100));
-                    const expH = Math.max(8, Math.round((pt.expense / growth.max) * 100));
-                    const peak = Math.max(incH, expH);
-                    const isHovered = hoveredBarIdx === idx;
-                    const edgeClass = idx === 0 ? 'is-left' : idx === growth.points.length - 1 ? 'is-right' : '';
-                    return (
+              </section>
+
+              <section className="dash-glass-card dash-pie-card" aria-labelledby="pie-heading">
+                <div className="dash-card-head">
+                  <div className="dash-card-title">
+                    <h2 id="pie-heading">Expense Breakdown</h2>
+                  </div>
+                  <span className="dash-delta pos num">{activeSlice.pct}%</span>
+                </div>
+
+                <div className="dash-pie-stage">
+                  <div className="dash-pie-wrap">
+                    <svg
+                      viewBox="0 0 220 220"
+                      width="260"
+                      height="260"
+                      role="img"
+                      aria-label="Expense categories"
+                      style={{ transform: `rotate(${pieAnim.rotate}deg) scale(${pieAnim.scale})`, transformOrigin: 'center' }}
+                    >
+                      {expenseCategories.map((cat, idx) => {
+                        const startPct = runningOffset;
+                        runningOffset += cat.pct;
+                        const visiblePct = Math.max(0, Math.min(cat.pct, pieAnim.progress * 100 - startPct));
+                        if (visiblePct <= 0) return null;
+                        const dash = (visiblePct / 100) * circumference;
+                        const offset = -((startPct / 100) * circumference);
+                        const active = safeSliceIdx === idx;
+                        return (
+                          <circle
+                            key={cat.name}
+                            cx="110"
+                            cy="110"
+                            r={radius}
+                            fill="none"
+                            stroke={palette[cat.key] ?? palette.muted}
+                            strokeWidth={active ? 30 : 26}
+                            strokeDasharray={`${dash} ${circumference - dash}`}
+                            strokeDashoffset={offset}
+                            transform="rotate(-90 110 110)"
+                            opacity={active ? 1 : 0.78}
+                            style={{ cursor: 'pointer', transition: 'stroke-width 150ms ease, opacity 150ms ease' }}
+                            onMouseEnter={() => setActiveSliceIdx(idx)}
+                            onClick={() => setActiveSliceIdx(idx)}
+                          />
+                        );
+                      })}
+                    </svg>
+                    <div className="dash-pie-center">
+                      <strong className="num">{activeSlice.pct}%</strong>
+                      <span>{activeSlice.name}</span>
+                      <span className="num">{formatINR(activeSlice.amount)}</span>
+                    </div>
+                  </div>
+
+                  <div className="dash-pie-legend">
+                    {expenseCategories.map((cat, idx) => (
                       <button
-                        key={pt.label}
-                        type="button"
-                        className={`dash-bar-col ${activeBarIdx === idx ? 'is-active' : ''}`}
-                        style={{ '--peak': `${peak}%` }}
-                        onMouseEnter={() => {
-                          setActiveBarIdx(idx);
-                          setHoveredBarIdx(idx);
-                        }}
-                        onFocus={() => {
-                          setActiveBarIdx(idx);
-                          setHoveredBarIdx(idx);
-                        }}
-                        onBlur={() => setHoveredBarIdx(null)}
-                        onClick={() => setActiveBarIdx(idx)}
-                        aria-label={`${pt.full}: Income ${formatINR(pt.income)}, Spending ${formatINR(pt.expense)}`}
-                      >
-                        {isHovered && (
-                          <span className={`dash-bar-popover ${edgeClass}`} role="tooltip">
-                            <strong>{pt.full}</strong>
-                            <span className="num">Income <em className="pop-inc">{formatINR(pt.income)}</em></span>
-                            <span className="num">Spending <em className="pop-exp">{formatINR(pt.expense)}</em></span>
-                            <span className="num">Net <em>+{formatINR(pt.income - pt.expense)}</em></span>
-                          </span>
-                        )}
-                        <span className="dash-bar-pair">
-                          <span className="dash-bar income" style={{ height: `${incH}%` }} />
-                          <span className="dash-bar expense" style={{ height: `${expH}%` }} />
-                        </span>
-                        <span className="dash-bar-label">{pt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="dash-tooltip">
-                <strong>{activePoint.full}</strong>
-                <span className="num">Income: {formatINR(activePoint.income)}</span>
-                <span className="num">Spending: {formatINR(activePoint.expense)}</span>
-                <span className="dash-delta pos num">
-                  Net +{formatINR(activePoint.income - activePoint.expense)}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <section className="dash-glass-card dash-pie-card" aria-labelledby="pie-heading">
-            <div className="dash-card-head">
-              <div className="dash-card-title">
-                <h2 id="pie-heading">Expense Breakdown</h2>
-              </div>
-              <span className="dash-delta pos num">{activeSlice.pct}%</span>
-            </div>
-
-            <div className="dash-pie-stage">
-              <div className="dash-pie-wrap">
-                <svg
-                  viewBox="0 0 220 220"
-                  width="260"
-                  height="260"
-                  role="img"
-                  aria-label="Expense categories"
-                  style={{ transform: `rotate(${pieAnim.rotate}deg) scale(${pieAnim.scale})`, transformOrigin: 'center' }}
-                >
-                  {EXPENSE_CATEGORIES.map((cat, idx) => {
-                    const startPct = runningOffset;
-                    runningOffset += cat.pct;
-                    const visiblePct = Math.max(0, Math.min(cat.pct, pieAnim.progress * 100 - startPct));
-                    if (visiblePct <= 0) return null;
-                    const dash = (visiblePct / 100) * circumference;
-                    const offset = -((startPct / 100) * circumference);
-                    const active = activeSliceIdx === idx;
-                    return (
-                      <circle
                         key={cat.name}
-                        cx="110"
-                        cy="110"
-                        r={radius}
-                        fill="none"
-                        stroke={palette[cat.key]}
-                        strokeWidth={active ? 30 : 26}
-                        strokeDasharray={`${dash} ${circumference - dash}`}
-                        strokeDashoffset={offset}
-                        transform="rotate(-90 110 110)"
-                        opacity={active ? 1 : 0.78}
-                        style={{ cursor: 'pointer', transition: 'stroke-width 150ms ease, opacity 150ms ease' }}
-                        onMouseEnter={() => setActiveSliceIdx(idx)}
+                        type="button"
+                        className={`dash-pie-chip ${safeSliceIdx === idx ? 'is-active' : ''}`}
                         onClick={() => setActiveSliceIdx(idx)}
-                      />
-                    );
-                  })}
-                </svg>
-                <div className="dash-pie-center">
-                  <strong className="num">{activeSlice.pct}%</strong>
-                  <span>{activeSlice.name}</span>
-                  <span className="num">{formatINR(activeSlice.amount)}</span>
+                      >
+                        <span className="dash-dot" style={{ background: palette[cat.key] ?? palette.muted }} />
+                        {cat.name}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              </section>
 
-              <div className="dash-pie-legend">
-                {EXPENSE_CATEGORIES.map((cat, idx) => (
-                  <button
-                    key={cat.name}
-                    type="button"
-                    className={`dash-pie-chip ${activeSliceIdx === idx ? 'is-active' : ''}`}
-                    onClick={() => setActiveSliceIdx(idx)}
-                  >
-                    <span className="dash-dot" style={{ background: palette[cat.key] }} />
-                    {cat.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </section>
+              <section className="dash-glass-card dash-habits-card" id="insights" aria-labelledby="habits-heading">
+                <div className="dash-card-head">
+                  <div className="dash-card-title">
+                    <h2 id="habits-heading">Spending Habits &amp; Recurring Leaks</h2>
+                  </div>
+                  <span className="dash-badge">{data?.latestMonth || 'Latest'}</span>
+                </div>
 
-          <section className="dash-glass-card dash-activity-card" id="recent-activity" aria-labelledby="activity-heading">
-            <div className="dash-card-head">
-              <div className="dash-card-title">
-                <h2 id="activity-heading">Recent Activity</h2>
-              </div>
-              <div className="dash-toolbar">
-                <input
-                  type="search"
-                  className="dash-input"
-                  placeholder="Search transactions..."
-                  aria-label="Search recent transactions"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                <select
-                  className="dash-select"
-                  aria-label="Filter by category"
-                  value={filterCat}
-                  onChange={(e) => setFilterCat(e.target.value)}
-                >
-                  <option value="All">Filter: All</option>
-                  <option value="Income">Income</option>
-                  {EXPENSE_CATEGORIES.map((c) => (
-                    <option key={c.name} value={c.name}>{c.name}</option>
-                  ))}
-                </select>
-                <select
-                  className="dash-select"
-                  aria-label="Sort transactions"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                >
-                  <option value="newest">Sort by: Newest</option>
-                  <option value="high">Sort by: Highest</option>
-                  <option value="low">Sort by: Lowest</option>
-                </select>
-              </div>
-            </div>
+                {activeHabits.headline && (
+                  <p className="dash-habit-headline">{activeHabits.headline}</p>
+                )}
 
-            <div className="dash-table-wrap">
-              <table className="dash-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Date</th>
-                    <th scope="col">Description</th>
-                    <th scope="col">Category</th>
-                    <th scope="col">Type</th>
-                    <th scope="col">Amount</th>
-                    <th scope="col">Counterparty</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleTransactions.length ? (
-                    visibleTransactions.map((tx) => (
-                      <tr key={tx.id}>
-                        <td className="num">{tx.date}</td>
-                        <td className="tx-desc">{tx.desc}</td>
-                        <td>{tx.category}</td>
-                        <td>{tx.type}</td>
-                        <td className={`num ${tx.type === 'Credit' ? 'tx-amount credit' : ''}`}>
-                          {tx.type === 'Credit' ? `+${formatINR(tx.amount)}` : formatINR(tx.amount)}
-                        </td>
-                        <td>{tx.party}</td>
-                        <td>
-                          <span className={`dash-status ${tx.status.toLowerCase()}`}>{tx.status}</span>
-                        </td>
+                {activeHabits.insights?.length > 0 && (
+                  <div className="dash-insights-grid">
+                    {activeHabits.insights.map((ins, idx) => (
+                      <div key={`${ins.title}-${idx}`} className={`dash-insight-tile is-${ins.tone || 'neutral'}`}>
+                        <strong>{ins.title}</strong>
+                        <p>{ins.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {recurringLeaks.length > 0 && (
+                  <div className="dash-leaks-strip" aria-label="Detected recurring payments">
+                    <span className="dash-leaks-label">Recurring:</span>
+                    {recurringLeaks.map((leak) => (
+                      <span key={leak.merchant} className="dash-badge">
+                        {leak.merchant} · {formatPaiseINR(leak.monthlyEstimatePaise)}/mo · {leak.monthsSeen}m
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="dash-glass-card dash-budgets-card" aria-labelledby="budgets-heading">
+                <div className="dash-card-head">
+                  <div className="dash-card-title">
+                    <h2 id="budgets-heading">Recommended Budgets</h2>
+                  </div>
+                  <span className="dash-badge">{budgets.length} categories</span>
+                </div>
+
+                {budgets.length === 0 ? (
+                  <p className="dash-dialog-alert">
+                    No AI budgets calibrated yet. Click <strong>Run AI Analysis</strong> above to generate history-grounded monthly caps.
+                  </p>
+                ) : (
+                  <div className="dash-budget-list">
+                    {budgets.map((b) => {
+                      const statusClass =
+                        b.status === 'Over' ? 'is-over' : b.status === 'Watch' ? 'is-watch' : 'is-track';
+                      const fillWidth = Math.min(100, Math.max(0, b.pctUsed));
+                      return (
+                        <div key={b.id || b.category} className="dash-budget-row">
+                          <div className="dash-budget-top">
+                            <span className="dash-budget-cat">{b.category}</span>
+                            <div className="dash-budget-nums">
+                              <span className="num">
+                                {formatPaiseINR(b.spentPaise)} / {formatPaiseINR(b.capPaise)}
+                              </span>
+                              <span className={`dash-budget-pill ${statusClass}`}>{b.status}</span>
+                            </div>
+                          </div>
+                          <div className="dash-budget-track" aria-hidden="true">
+                            <div
+                              className={`dash-budget-fill ${statusClass}`}
+                              style={{ inlineSize: `${fillWidth}%` }}
+                            />
+                          </div>
+                          {b.rationale && <p className="dash-budget-rationale">{b.rationale}</p>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="dash-glass-card dash-decisions-card" aria-labelledby="decisions-heading">
+                <div className="dash-card-head">
+                  <div className="dash-card-title">
+                    <h2 id="decisions-heading">Suggested Next Decisions</h2>
+                  </div>
+                  <span className="dash-badge">Read-only guidance</span>
+                </div>
+
+                {decisions.length === 0 ? (
+                  <p className="dash-dialog-alert">
+                    No savings decisions generated yet. Click <strong>Run AI Analysis</strong> above to get personalized recommendations.
+                  </p>
+                ) : (
+                  <div className="dash-decision-list">
+                    {decisions.map((d) => {
+                      const busy = updatingDecisionId === d.id;
+                      const isAccepted = d.status === 'accepted';
+                      const isDismissed = d.status === 'dismissed';
+                      return (
+                        <div key={d.id} className={`dash-decision-item ${isDismissed ? 'is-dismissed' : ''}`}>
+                          <div className="dash-decision-top">
+                            <strong className="dash-decision-title">{d.title}</strong>
+                            <span className="dash-decision-impact num">
+                              +{formatPaiseINR(d.impactPaise)}/mo
+                            </span>
+                          </div>
+                          {d.reason && <p className="dash-decision-reason">{d.reason}</p>}
+                          <div className="dash-decision-actions">
+                            {d.status === 'pending' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="dash-dec-btn is-accept"
+                                  disabled={busy}
+                                  onClick={() => handleDecisionStatus(d.id, 'accepted')}
+                                >
+                                  {busy ? 'Saving...' : 'Accept'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dash-dec-btn is-dismiss"
+                                  disabled={busy}
+                                  onClick={() => handleDecisionStatus(d.id, 'dismissed')}
+                                >
+                                  Dismiss
+                                </button>
+                              </>
+                            ) : (
+                              <span className={`dash-status ${isAccepted ? 'completed' : 'scheduled'}`}>
+                                {isAccepted ? 'Accepted' : 'Dismissed'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <p className="dash-decision-disclaimer">
+                  Informational cashflow guidance only — LedgerMind never initiates payments or gives regulated investment advice.
+                </p>
+              </section>
+
+              <section className="dash-glass-card dash-activity-card" id="recent-activity" aria-labelledby="activity-heading">
+                <div className="dash-card-head">
+                  <div className="dash-card-title">
+                    <h2 id="activity-heading">Recent Activity</h2>
+                  </div>
+                  <div className="dash-toolbar">
+                    <input
+                      type="search"
+                      className="dash-input"
+                      placeholder="Search transactions..."
+                      aria-label="Search recent transactions"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                    <select
+                      className="dash-select"
+                      aria-label="Filter by category"
+                      value={filterCat}
+                      onChange={(e) => setFilterCat(e.target.value)}
+                    >
+                      <option value="All">Filter: All</option>
+                      {categories.map((cat) => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                    <select
+                      className="dash-select"
+                      aria-label="Sort transactions"
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value)}
+                    >
+                      <option value="newest">Sort by: Newest</option>
+                      <option value="high">Sort by: Highest</option>
+                      <option value="low">Sort by: Lowest</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="dash-table-wrap">
+                  <table className="dash-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Date</th>
+                        <th scope="col">Description</th>
+                        <th scope="col">Category</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Amount</th>
+                        <th scope="col">Counterparty</th>
+                        <th scope="col">Status</th>
                       </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={7}>No matching transactions.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                    </thead>
+                    <tbody>
+                      {visibleTransactions.length ? (
+                        visibleTransactions.map((tx) => (
+                          <tr key={tx.id}>
+                            <td className="num">{tx.date}</td>
+                            <td className="tx-desc">{tx.desc}</td>
+                            <td>{tx.category}</td>
+                            <td>{tx.type}</td>
+                            <td className={`num ${tx.type === 'Credit' ? 'tx-amount credit' : ''}`}>
+                              {tx.type === 'Credit' ? `+${formatINR(tx.amount)}` : formatINR(tx.amount)}
+                            </td>
+                            <td>{tx.party}</td>
+                            <td>
+                              <span className={`dash-status ${tx.status.toLowerCase()}`}>{tx.status}</span>
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={7}>No matching transactions.</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
         </div>
       </main>
     </div>
