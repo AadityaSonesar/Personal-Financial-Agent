@@ -21,6 +21,7 @@ export async function ingestMaskedTransactions({
   fileName = 'statement.pdf',
   source = 'pdf',
   rows,
+  onProgress,
 }) {
   if (!Array.isArray(rows) || rows.length === 0) {
     return {
@@ -34,6 +35,12 @@ export async function ingestMaskedTransactions({
       periodEnd: null,
     };
   }
+
+  await onProgress?.({
+    stage: 'sanitize',
+    percent: 12,
+    message: `Verifying PII masking & loading rules for ${rows.length} transactions...`,
+  });
 
   let serverRedactions = 0;
   const sanitized = rows.map((r, index) => {
@@ -80,7 +87,24 @@ export async function ingestMaskedTransactions({
     }
   }
 
-  const llmResults = await classifyWithTransactionAgent(unmatched);
+  await onProgress?.({
+    stage: 'rules',
+    percent: 25,
+    message: `Matched ${ruleMatchedCount} by rules · ${unmatched.length} queued for TransactionAgent...`,
+  });
+
+  const llmResults = await classifyWithTransactionAgent(unmatched, {
+    onProgress: async ({ batchIndex, totalBatches, totalCount }) => {
+      const ratio = totalBatches > 0 ? batchIndex / totalBatches : 1;
+      const pct = Math.min(72, Math.round(28 + ratio * 44));
+      await onProgress?.({
+        stage: 'classify',
+        percent: pct,
+        message: `TransactionAgent classifying batch ${batchIndex} of ${totalBatches} (${totalCount} items)...`,
+      });
+    },
+  });
+
   let llmClassifiedCount = 0;
   const newRules = [];
   const seenNewPatterns = new Set(customRules.map((r) => r.pattern.toLowerCase()));
@@ -103,6 +127,12 @@ export async function ingestMaskedTransactions({
       }
     }
   }
+
+  await onProgress?.({
+    stage: 'saving',
+    percent: 78,
+    message: 'Saving learned merchant rules & checking duplicates...',
+  });
 
   if (newRules.length > 0) {
     await db
@@ -151,13 +181,27 @@ export async function ingestMaskedTransactions({
     };
   });
 
-  const inserted = await db
-    .insert(transactions)
-    .values(preparedRows)
-    .onConflictDoNothing({ target: [transactions.userId, transactions.hash] })
-    .returning({ id: transactions.id });
+  const CHUNK_SIZE = 250;
+  let importedCount = 0;
+  const totalChunks = Math.max(1, Math.ceil(preparedRows.length / CHUNK_SIZE));
 
-  const importedCount = inserted.length;
+  for (let i = 0, chunkIdx = 1; i < preparedRows.length; i += CHUNK_SIZE, chunkIdx += 1) {
+    const chunk = preparedRows.slice(i, i + CHUNK_SIZE);
+    const inserted = await db
+      .insert(transactions)
+      .values(chunk)
+      .onConflictDoNothing({ target: [transactions.userId, transactions.hash] })
+      .returning({ id: transactions.id });
+    importedCount += inserted.length;
+
+    const dbPercent = Math.min(96, Math.round(82 + (chunkIdx / totalChunks) * 14));
+    await onProgress?.({
+      stage: 'database',
+      percent: dbPercent,
+      message: `Storing transactions in Neon PostgreSQL (${Math.min(i + chunk.length, preparedRows.length)}/${preparedRows.length})...`,
+    });
+  }
+
   const duplicateCount = preparedRows.length - importedCount;
   const sortedDates = preparedRows.map((r) => r.date).sort();
   const periodStart = sortedDates[0] ?? null;
@@ -173,6 +217,12 @@ export async function ingestMaskedTransactions({
       rowCount: importedCount,
     });
   }
+
+  await onProgress?.({
+    stage: 'finalizing',
+    percent: 100,
+    message: 'Stored in Neon DB. Refreshing workspace...',
+  });
 
   return {
     importedCount,

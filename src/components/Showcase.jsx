@@ -1,13 +1,8 @@
 'use client';
 
-import { useRef } from 'react';
-import { useGlassCards } from '../hooks/useLiquidGlass.js';
+import LiquidGlass from './LiquidGlass.jsx';
 
 export default function Showcase() {
-  const gridRef = useRef(null);
-
-  useGlassCards(gridRef, ':scope > .mini-panel');
-
   return (
     <section className="section page-section" id="preview" aria-labelledby="preview-title">
       <div className="container">
@@ -17,8 +12,20 @@ export default function Showcase() {
               <h2 id="preview-title" className="showcase-title">Your month at a glance</h2>
             </div>
 
-            <div className="showcase-grid" ref={gridRef}>
-              <section className="mini-panel" aria-labelledby="sc-tx">
+            <div className="showcase-grid">
+              <LiquidGlass
+                as="section"
+                className="mini-panel"
+                variant="clear"
+                refractive
+                interactive
+                radius={18}
+                bezelWidth={24}
+                blur={1.2}
+                refractionScale={48}
+                dispersion={0.055}
+                aria-labelledby="sc-tx"
+              >
                 <h3 id="sc-tx">Synced transactions</h3>
                 <ul className="rows">
                   <li className="row"><span>Groceries</span><span className="amount num">₹2,480</span></li>
@@ -26,9 +33,21 @@ export default function Showcase() {
                   <li className="row"><span>Transport</span><span className="amount num">₹620</span></li>
                   <li className="row"><span>Subscriptions</span><span className="amount num">₹899</span></li>
                 </ul>
-              </section>
+              </LiquidGlass>
 
-              <section className="mini-panel" aria-labelledby="sc-budget">
+              <LiquidGlass
+                as="section"
+                className="mini-panel"
+                variant="clear"
+                refractive
+                interactive
+                radius={18}
+                bezelWidth={24}
+                blur={1.2}
+                refractionScale={48}
+                dispersion={0.055}
+                aria-labelledby="sc-budget"
+              >
                 <h3 id="sc-budget">Recommended budgets</h3>
                 <ul className="rows">
                   <li className="row"><span>Groceries</span><span className="amount num">₹9,000</span></li>
@@ -37,9 +56,21 @@ export default function Showcase() {
                 </ul>
                 <p className="status ok">On track: Groceries</p>
                 <p className="status watch">Watch: Food delivery</p>
-              </section>
+              </LiquidGlass>
 
-              <section className="mini-panel" aria-labelledby="sc-decision">
+              <LiquidGlass
+                as="section"
+                className="mini-panel"
+                variant="clear"
+                refractive
+                interactive
+                radius={18}
+                bezelWidth={24}
+                blur={1.2}
+                refractionScale={48}
+                dispersion={0.055}
+                aria-labelledby="sc-decision"
+              >
                 <h3 id="sc-decision">Suggested decision</h3>
                 <div className="decision">
                   <strong>Move surplus into savings</strong>
@@ -48,7 +79,7 @@ export default function Showcase() {
                     payday keeps your goals funded before discretionary spending begins.
                   </p>
                 </div>
-              </section>
+              </LiquidGlass>
             </div>
           </div>
         </div>

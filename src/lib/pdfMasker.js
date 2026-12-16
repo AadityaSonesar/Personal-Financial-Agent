@@ -129,6 +129,14 @@ export async function extractAndMaskPdf(file, { onProgress } = {}) {
   const pages = [];
   const pagesNeedingOcr = [];
 
+  onProgress?.({
+    stage: 'text',
+    percent: 5,
+    currentPage: 0,
+    totalPages: pdf.numPages,
+    message: `Reading PDF (${pdf.numPages} page${pdf.numPages === 1 ? '' : 's'}) locally in browser...`,
+  });
+
   for (let p = 1; p <= pdf.numPages; p += 1) {
     const page = await pdf.getPage(p);
     const viewport = page.getViewport({ scale: 1 });
@@ -159,6 +167,14 @@ export async function extractAndMaskPdf(file, { onProgress } = {}) {
     if (nonSpaceChars < 15) {
       pagesNeedingOcr.push({ pageNumber: p, page, pageEntry });
     }
+
+    onProgress?.({
+      stage: 'text',
+      percent: 5 + Math.round((p / Math.max(1, pdf.numPages)) * 20),
+      currentPage: p,
+      totalPages: pdf.numPages,
+      message: `Scanning page ${p} of ${pdf.numPages} locally...`,
+    });
   }
 
   const usedOcr = pagesNeedingOcr.length > 0;
@@ -170,6 +186,7 @@ export async function extractAndMaskPdf(file, { onProgress } = {}) {
 
     onProgress?.({
       stage: 'ocr',
+      percent: 25,
       currentPage: 0,
       totalPages: pagesNeedingOcr.length,
       message: `Initializing local OCR in browser (${pagesNeedingOcr.length} page${pagesNeedingOcr.length === 1 ? '' : 's'}) — nothing leaves your device...`,
@@ -224,6 +241,7 @@ export async function extractAndMaskPdf(file, { onProgress } = {}) {
           completed += 1;
           onProgress?.({
             stage: 'ocr',
+            percent: 25 + Math.round((completed / Math.max(1, pagesNeedingOcr.length)) * 63),
             currentPage: completed,
             totalPages: pagesNeedingOcr.length,
             message: `Running local OCR in browser (page ${completed} of ${pagesNeedingOcr.length}) — nothing leaves your device...`,
@@ -237,6 +255,12 @@ export async function extractAndMaskPdf(file, { onProgress } = {}) {
     }
   }
 
+  onProgress?.({
+    stage: 'mask',
+    percent: 94,
+    message: 'Masking sensitive PII & extracting transactions locally...',
+  });
+
   const allLines = [];
   for (const pageEntry of pages) {
     allLines.push(...tokensToLinesText(pageEntry.tokens));
@@ -249,6 +273,12 @@ export async function extractAndMaskPdf(file, { onProgress } = {}) {
   if (rows.length === 0 && maskedText.trim().length > 0) {
     rows = extractCandidateRows(maskedText);
   }
+
+  onProgress?.({
+    stage: 'mask',
+    percent: 100,
+    message: `Masked ${totalRedactions} PII items · Found ${rows.length} candidate transactions.`,
+  });
 
   return {
     fileName: file.name,

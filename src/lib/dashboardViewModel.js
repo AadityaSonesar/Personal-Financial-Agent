@@ -79,7 +79,7 @@ function computeHealthScore(income, expense) {
   return Math.round(Math.max(20, Math.min(100, 42 + savingsRate * 85)));
 }
 
-export function buildDashboardViewModel(rows) {
+export function buildDashboardViewModel(rows, { includeTransactions = true } = {}) {
   if (!Array.isArray(rows) || rows.length === 0) {
     return {
       hasData: false,
@@ -294,17 +294,19 @@ export function buildDashboardViewModel(rows) {
     kpis,
     growthSeries,
     expenseCategories: rawCats,
-    transactions: normalized.map(({ id, date, iso, desc, category, type, amount, party, status }) => ({
-      id,
-      date,
-      iso,
-      desc,
-      category,
-      type,
-      amount,
-      party,
-      status,
-    })),
+    transactions: includeTransactions
+      ? normalized.map(({ id, date, iso, desc, category, type, amount, party, status }) => ({
+          id,
+          date,
+          iso,
+          desc,
+          category,
+          type,
+          amount,
+          party,
+          status,
+        }))
+      : [],
     summary: {
       totalCount: normalized.length,
       latestMonthLabel: `${MONTH_SHORT[(lm || 1) - 1]} ${ly}`,

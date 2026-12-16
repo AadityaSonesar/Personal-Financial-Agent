@@ -1,5 +1,6 @@
 import '../styles/tokens.css';
 import '../styles/global.css';
+import '../styles/liquid-glass.css';
 
 export const metadata = {
   title: 'LedgerMind — AI Personal Financial Agent',

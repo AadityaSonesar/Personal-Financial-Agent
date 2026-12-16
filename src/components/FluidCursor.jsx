@@ -14,8 +14,8 @@ const LIGHT_PALETTE = [
 ];
 
 const SIM_RES = 128;
-const DYE_RES = 512;
-const PRESSURE_ITERS = 20;
+const DYE_RES = 256;
+const PRESSURE_ITERS = 10;
 const CURL_STRENGTH = 16.0;
 const VEL_DISSIPATION = 1.8;
 const DYE_DISSIPATION = 2.8;
@@ -214,7 +214,7 @@ function createWebGLFluid(canvas) {
     depth: false,
     stencil: false,
     premultipliedAlpha: false,
-    preserveDrawingBuffer: true,
+    preserveDrawingBuffer: false,
   });
   if (!gl) return null;
 
@@ -544,7 +544,7 @@ export default function FluidCursor() {
     let active = false;
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
       canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
     };
@@ -669,12 +669,25 @@ export default function FluidCursor() {
       }
     };
 
-    start();
+    let idleHandle = 0;
+    let idleTimeoutHandle = 0;
+    if (typeof window.requestIdleCallback === 'function') {
+      idleHandle = window.requestIdleCallback(start, { timeout: 600 });
+    } else {
+      idleTimeoutHandle = window.setTimeout(start, 180);
+    }
+
     pointerQuery.addEventListener('change', onCapabilityChange);
     motionQuery.addEventListener('change', onCapabilityChange);
     const unsubTheme = subscribeTheme(onThemeChange);
 
     return () => {
+      if (idleHandle && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle);
+      }
+      if (idleTimeoutHandle) {
+        clearTimeout(idleTimeoutHandle);
+      }
       stop();
       pointerQuery.removeEventListener('change', onCapabilityChange);
       motionQuery.removeEventListener('change', onCapabilityChange);

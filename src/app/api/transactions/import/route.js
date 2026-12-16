@@ -19,34 +19,92 @@ const importSchema = z.object({
 });
 
 export async function POST(request) {
+  let body;
   try {
-    const body = await request.json();
-    const parsed = importSchema.safeParse(body);
-
-    if (!parsed.success) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: 'Invalid masked statement payload.',
-          issues: parsed.error.issues.slice(0, 5),
-        },
-        { status: 400 },
-      );
-    }
-
-    const result = await ingestMaskedTransactions({
-      userId: DEFAULT_USER_ID,
-      fileName: parsed.data.fileName,
-      source: 'pdf',
-      rows: parsed.data.rows,
-    });
-
-    return NextResponse.json({ ok: true, ...result });
-  } catch (err) {
-    console.warn('[api/transactions/import] Import failed:', err?.message || err);
+    body = await request.json();
+  } catch {
     return NextResponse.json(
-      { ok: false, error: 'Failed to classify and store statement transactions.' },
-      { status: 500 },
+      { ok: false, error: 'Invalid JSON request body.' },
+      { status: 400 },
     );
   }
+
+  const parsed = importSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'Invalid masked statement payload.',
+        issues: parsed.error.issues.slice(0, 5),
+      },
+      { status: 400 },
+    );
+  }
+
+  const wantsNdjson = request.headers.get('accept')?.includes('application/x-ndjson');
+
+  if (!wantsNdjson) {
+    try {
+      const result = await ingestMaskedTransactions({
+        userId: DEFAULT_USER_ID,
+        fileName: parsed.data.fileName,
+        source: 'pdf',
+        rows: parsed.data.rows,
+      });
+
+      return NextResponse.json({ ok: true, ...result });
+    } catch (err) {
+      console.warn('[api/transactions/import] Import failed:', err?.message || err);
+      return NextResponse.json(
+        { ok: false, error: 'Failed to classify and store statement transactions.' },
+        { status: 500 },
+      );
+    }
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const emit = (payload) => {
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
+        } catch {
+          // Stream closed
+        }
+      };
+
+      try {
+        const result = await ingestMaskedTransactions({
+          userId: DEFAULT_USER_ID,
+          fileName: parsed.data.fileName,
+          source: 'pdf',
+          rows: parsed.data.rows,
+          onProgress: async (evt) => {
+            emit({ type: 'progress', ...evt });
+          },
+        });
+        emit({ type: 'complete', ok: true, ...result });
+      } catch (err) {
+        console.warn('[api/transactions/import] Stream import failed:', err?.message || err);
+        emit({
+          type: 'error',
+          ok: false,
+          error: 'Failed to classify and store statement transactions.',
+        });
+      } finally {
+        try {
+          controller.close();
+        } catch {
+          // Already closed
+        }
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+    },
+  });
 }

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { PANEL_RADIUS, useLiquidGlass } from '../hooks/useLiquidGlass.js';
+import { usePathname } from 'next/navigation';
+import LiquidGlass from './LiquidGlass.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 
 export const NAV_LINKS = [
@@ -14,7 +15,7 @@ export const NAV_LINKS = [
 export default function Navbar({ onGetStarted, links = NAV_LINKS, logoHref = '#top', action }) {
   const headerRef = useRef(null);
   const menuRef = useRef(null);
-  const refreshedSectionsRef = useRef(new WeakSet());
+  const pathname = usePathname();
 
   useEffect(() => {
     const menu = menuRef.current;
@@ -35,80 +36,14 @@ export default function Navbar({ onGetStarted, links = NAV_LINKS, logoHref = '#t
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  useLiquidGlass({
-    getRoot: () => document.getElementById('root'),
-    getElements: () => (headerRef.current ? [headerRef.current] : []),
-    getRadius: () => Math.round(Math.min(1, window.scrollY / 360) * PANEL_RADIUS),
-    pointerZone: (e) => e.clientY < 260,
-    onReady: (inst, root, isStale) => {
-      refreshedSectionsRef.current = new WeakSet();
-      const origDraw = inst.capture.drawCachedElement.bind(inst.capture);
-      inst.capture.drawCachedElement = (el, ctx, x, y, w, h) => {
-        const sticky = el.querySelector(':scope > .comparison-sticky');
-        if (sticky) {
-          const dy = Math.round(
-            (sticky.getBoundingClientRect().top - el.getBoundingClientRect().top) * inst.capture.dpr,
-          );
-          return origDraw(el, ctx, x, y + dy, w, h);
-        }
-        return origDraw(el, ctx, x, y, w, h);
-      };
-      let hoverTimer = 0;
-      const recapture = (sec) => {
-        if (!sec || isStale()) return;
-        inst.capture?.captureElement(sec, true);
-      };
-      const onPointerHover = (e) => {
-        const btn = e.target?.closest?.('.page-section .btn');
-        if (!btn || (e.relatedTarget && btn.contains(e.relatedTarget))) return;
-        const sec = btn.closest('.page-section');
-        clearTimeout(hoverTimer);
-        hoverTimer = window.setTimeout(() => recapture(sec), 200);
-      };
-      const onTransitionEnd = (e) => {
-        if (e.propertyName !== 'background-color') return;
-        const sec = e.target?.closest?.('.page-section .btn')?.closest?.('.page-section');
-        if (!sec) return;
-        clearTimeout(hoverTimer);
-        recapture(sec);
-      };
-      root.addEventListener('pointerover', onPointerHover);
-      root.addEventListener('pointerout', onPointerHover);
-      root.addEventListener('transitionend', onTransitionEnd);
-      const heroTimer = window.setTimeout(() => recapture(document.getElementById('top')), 600);
-      return () => {
-        clearTimeout(heroTimer);
-        clearTimeout(hoverTimer);
-        root.removeEventListener('pointerover', onPointerHover);
-        root.removeEventListener('pointerout', onPointerHover);
-        root.removeEventListener('transitionend', onTransitionEnd);
-      };
-    },
-    onScroll: (inst, root) => {
+  useEffect(() => {
+    const updateScrolled = () => {
       headerRef.current?.classList.toggle('is-scrolled', window.scrollY > 140);
-      if (!inst) return;
-      for (const section of root.children) {
-        if (!section.classList?.contains('page-section') || section.id === 'top' || refreshedSectionsRef.current.has(section)) {
-          continue;
-        }
-        const rect = section.getBoundingClientRect();
-        if (section.querySelector(':scope > .comparison-sticky')) {
-          if (rect.bottom <= window.innerHeight + 160 && rect.bottom > 0) {
-            refreshedSectionsRef.current.add(section);
-            inst.capture?.captureElement(section, true);
-          }
-        } else if (rect.top <= window.innerHeight * 0.35 && rect.bottom > 0) {
-          const container = section.querySelector(':scope > .container');
-          const cs = container ? getComputedStyle(container) : null;
-          if (!cs || (cs.transform === 'none' && cs.opacity === '1')) {
-            refreshedSectionsRef.current.add(section);
-            inst.capture?.captureElement(section, true);
-          }
-        }
-      }
-      inst.markChanged();
-    },
-  });
+    };
+    updateScrolled();
+    window.addEventListener('scroll', updateScrolled, { passive: true });
+    return () => window.removeEventListener('scroll', updateScrolled);
+  }, []);
 
   const closeMenu = () => {
     const menu = menuRef.current;
@@ -126,7 +61,20 @@ export default function Navbar({ onGetStarted, links = NAV_LINKS, logoHref = '#t
   );
 
   return (
-    <header className="site-header" ref={headerRef}>
+    <LiquidGlass
+      as="header"
+      ref={headerRef}
+      className="site-header"
+      variant="clear"
+      refractive
+      interactive
+      radius={24}
+      bezelWidth={22}
+      blur={0.9}
+      saturation={1.35}
+      refractionScale={56}
+      dispersion={0.06}
+    >
       {logoHref.startsWith('/') ? (
         <Link className="site-logo" href={logoHref}>{logoContent}</Link>
       ) : (
@@ -148,13 +96,28 @@ export default function Navbar({ onGetStarted, links = NAV_LINKS, logoHref = '#t
         </button>
 
         <ul id="site-menu" className="site-menu" ref={menuRef}>
-          {links.map((link) => (
-            <li key={link.href}>
-              <a href={link.href} onClick={closeMenu}>
-                {link.label}
-              </a>
-            </li>
-          ))}
+          {links.map((link) => {
+            const isRoute = link.href.startsWith('/');
+            const isActive = isRoute && pathname === link.href;
+            return (
+              <li key={link.href}>
+                {isRoute ? (
+                  <Link
+                    href={link.href}
+                    className={isActive ? 'is-active' : undefined}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={closeMenu}
+                  >
+                    {link.label}
+                  </Link>
+                ) : (
+                  <a href={link.href} onClick={closeMenu}>
+                    {link.label}
+                  </a>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </nav>
 
@@ -166,6 +129,6 @@ export default function Navbar({ onGetStarted, links = NAV_LINKS, logoHref = '#t
           </button>
         )}
       </div>
-    </header>
+    </LiquidGlass>
   );
 }

@@ -40,7 +40,7 @@ function fallbackClassification(row) {
   };
 }
 
-export async function classifyWithTransactionAgent(unmatchedRows) {
+export async function classifyWithTransactionAgent(unmatchedRows, { onProgress } = {}) {
   if (!Array.isArray(unmatchedRows) || unmatchedRows.length === 0) {
     return new Map();
   }
@@ -52,12 +52,27 @@ export async function classifyWithTransactionAgent(unmatchedRows) {
     for (const row of unmatchedRows) {
       results.set(row.index, fallbackClassification(row));
     }
+    await onProgress?.({
+      batchIndex: 1,
+      totalBatches: 1,
+      processedCount: unmatchedRows.length,
+      totalCount: unmatchedRows.length,
+    });
     return results;
   }
 
   const BATCH_SIZE = 25;
-  for (let start = 0; start < unmatchedRows.length; start += BATCH_SIZE) {
+  const totalBatches = Math.ceil(unmatchedRows.length / BATCH_SIZE);
+
+  for (let start = 0, batchIndex = 1; start < unmatchedRows.length; start += BATCH_SIZE, batchIndex += 1) {
     const batch = unmatchedRows.slice(start, start + BATCH_SIZE);
+    await onProgress?.({
+      batchIndex,
+      totalBatches,
+      processedCount: start,
+      totalCount: unmatchedRows.length,
+    });
+
     const payload = batch.map((r) => ({
       index: r.index,
       date: r.date,
@@ -92,6 +107,13 @@ export async function classifyWithTransactionAgent(unmatchedRows) {
         results.set(row.index, fallbackClassification(row));
       }
     }
+
+    await onProgress?.({
+      batchIndex,
+      totalBatches,
+      processedCount: Math.min(unmatchedRows.length, start + batch.length),
+      totalCount: unmatchedRows.length,
+    });
   }
 
   return results;

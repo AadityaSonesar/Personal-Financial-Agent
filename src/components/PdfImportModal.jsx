@@ -1,10 +1,15 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { extractAndMaskPdf } from '../lib/pdfMasker.js';
 
 const formatINR = (paise) => `₹${Math.round(Math.abs(paise) / 100).toLocaleString('en-IN')}`;
+const formatBytes = (bytes) => {
+  if (!bytes) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
 
 const REDACTION_LABELS = [
   ['account', 'account #s'],
@@ -17,29 +22,55 @@ const REDACTION_LABELS = [
   ['header', 'headers'],
 ];
 
-export default function PdfImportModal() {
+export default function PdfImportModal({ onImported, onImportNotice }) {
   const router = useRouter();
   const dialogRef = useRef(null);
+  const fileInputRef = useRef(null);
   const importingRef = useRef(false);
+  const pendingAutoCloseRef = useRef(null);
   const titleId = useId();
+  const fileInputId = useId();
 
-  const [status, setStatus] = useState('idle'); // idle | parsing | ready | importing | done | error
-  const [parseProgress, setParseProgress] = useState('');
+  const [isRefreshing, startTransition] = useTransition();
+  const [status, setStatus] = useState('idle'); // idle | parsing | ready | importing | syncing | error
+  const [progress, setProgress] = useState({ percent: 0, label: '' });
+  const [clickedImport, setClickedImport] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [selectedFileSize, setSelectedFileSize] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
   const [parsed, setParsed] = useState(null);
-  const [importResult, setImportResult] = useState(null);
+
+  const isBusy =
+    status === 'parsing' ||
+    status === 'importing' ||
+    status === 'syncing' ||
+    clickedImport;
+
+  const isBusyRef = useRef(isBusy);
+  isBusyRef.current = isBusy;
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
 
+    const handleCancel = (e) => {
+      if (isBusyRef.current) {
+        e.preventDefault();
+      }
+    };
+
     const handleClose = () => {
       dialog.returnValue = '';
     };
+
+    dialog.addEventListener('cancel', handleCancel);
     dialog.addEventListener('close', handleClose);
 
     if ('closedBy' in HTMLDialogElement.prototype) {
-      return () => dialog.removeEventListener('close', handleClose);
+      return () => {
+        dialog.removeEventListener('cancel', handleCancel);
+        dialog.removeEventListener('close', handleClose);
+      };
     }
 
     const isOutside = (e) => {
@@ -52,7 +83,7 @@ export default function PdfImportModal() {
       pressedOutside = isOutside(e);
     };
     const onPointerUp = (e) => {
-      if (pressedOutside && isOutside(e)) dialog.close();
+      if (!isBusyRef.current && pressedOutside && isOutside(e)) dialog.close();
       pressedOutside = false;
     };
 
@@ -60,79 +91,206 @@ export default function PdfImportModal() {
     dialog.addEventListener('pointerup', onPointerUp);
 
     return () => {
+      dialog.removeEventListener('cancel', handleCancel);
       dialog.removeEventListener('close', handleClose);
       dialog.removeEventListener('pointerdown', onPointerDown);
       dialog.removeEventListener('pointerup', onPointerUp);
     };
   }, []);
 
+  // Auto-close only after DB persistence AND frontend refresh/transition have both settled
+  useEffect(() => {
+    if (status !== 'syncing' || isRefreshing || !pendingAutoCloseRef.current) return;
+
+    const result = pendingAutoCloseRef.current;
+    pendingAutoCloseRef.current = null;
+    importingRef.current = false;
+
+    const summary = `Imported ${result.importedCount} new · ${result.duplicateCount} duplicates skipped · ${result.ruleMatchedCount} matched by rules · ${result.llmClassifiedCount} classified by TransactionAgent.`;
+    setProgress({ percent: 100, label: 'Done!' });
+    onImportNotice?.(summary);
+
+    setParsed(null);
+    setSelectedFileSize(0);
+    setClickedImport(false);
+    setStatus('idle');
+    setErrorMsg('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    dialogRef.current?.close();
+  }, [status, isRefreshing, onImportNotice]);
+
   const openModal = () => {
     setErrorMsg('');
+    if (!isBusy) {
+      setStatus(parsed ? 'ready' : 'idle');
+    }
     dialogRef.current?.showModal();
   };
 
-  const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processFile = useCallback(async (file) => {
+    if (!file || isBusyRef.current) return;
+    if (file.type && file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      setStatus('error');
+      setErrorMsg('Please select a valid PDF bank statement.');
+      return;
+    }
 
     setStatus('parsing');
-    setParseProgress('Reading PDF locally in browser...');
+    setSelectedFileSize(file.size || 0);
+    setProgress({ percent: 5, label: 'Reading PDF locally in browser...' });
     setErrorMsg('');
-    setImportResult(null);
+    setClickedImport(false);
 
     try {
       const result = await extractAndMaskPdf(file, {
         onProgress: (p) => {
-          if (p?.message) setParseProgress(p.message);
+          setProgress((prev) => ({
+            percent: typeof p?.percent === 'number' ? p.percent : prev.percent,
+            label: p?.message || prev.label,
+          }));
         },
       });
       setParsed(result);
       setStatus('ready');
+      setProgress({ percent: 100, label: '' });
     } catch (err) {
       console.warn('[PdfImportModal] PDF parse error:', err?.message || err);
       setStatus('error');
+      setProgress({ percent: 0, label: '' });
       setErrorMsg('Could not read text from this PDF. Make sure it is a valid bank statement PDF.');
-    } finally {
-      setParseProgress('');
     }
+  }, []);
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) processFile(file);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    if (!isBusy) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (isBusy) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) processFile(file);
   };
 
   const handleImport = async () => {
-    if (!parsed || parsed.rows.length === 0 || importingRef.current || status === 'importing' || status === 'done') {
+    if (!parsed || parsed.rows.length === 0 || importingRef.current || isBusy) {
       return;
     }
 
     importingRef.current = true;
+    setClickedImport(true);
     setStatus('importing');
     setErrorMsg('');
+    setProgress({ percent: 8, label: 'Uploading masked transactions...' });
 
     try {
       const res = await fetch('/api/transactions/import', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/x-ndjson',
+        },
         body: JSON.stringify({
           fileName: parsed.fileName,
           rows: parsed.rows,
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'Import request failed');
+
+      const contentType = res.headers.get('content-type') || '';
+      let completeResult = null;
+
+      if (contentType.includes('application/x-ndjson') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            const evt = JSON.parse(trimmed);
+            if (evt.type === 'progress') {
+              setProgress({
+                percent: Math.min(95, Math.max(8, Number(evt.percent) || 10)),
+                label: evt.message || 'Classifying & saving transactions...',
+              });
+            } else if (evt.type === 'complete') {
+              completeResult = evt;
+            } else if (evt.type === 'error') {
+              throw new Error(evt.error || 'Import request failed');
+            }
+          }
+        }
+
+        if (buffer.trim()) {
+          const evt = JSON.parse(buffer.trim());
+          if (evt.type === 'complete') completeResult = evt;
+          else if (evt.type === 'error') throw new Error(evt.error || 'Import request failed');
+        }
+      } else {
+        const json = await res.json();
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || 'Import request failed');
+        }
+        completeResult = json;
       }
-      setImportResult(json);
-      setStatus('done');
-      router.refresh();
+
+      if (!completeResult || !completeResult.ok) {
+        throw new Error('Import stream ended without completion confirmation.');
+      }
+
+      setProgress({ percent: 96, label: 'Updating dashboard view...' });
+      if (onImported) {
+        await onImported(completeResult);
+      }
+
+      pendingAutoCloseRef.current = completeResult;
+      setStatus('syncing');
+      startTransition(() => {
+        router.refresh();
+      });
     } catch (err) {
-      setStatus('error');
-      setErrorMsg(err?.message || 'Failed to import transactions.');
-    } finally {
       importingRef.current = false;
+      setClickedImport(false);
+      setStatus('error');
+      setProgress({ percent: 0, label: '' });
+      setErrorMsg(err?.message || 'Failed to import transactions.');
     }
   };
 
   const activeRedactions = parsed
     ? REDACTION_LABELS.filter(([k]) => (parsed.redactionCounts?.[k] ?? 0) > 0)
     : [];
+
+  const showProgress = status === 'parsing' || status === 'importing' || status === 'syncing';
+  const dropzoneClass = [
+    'dash-upload-box',
+    isDragging ? 'is-dragging' : '',
+    parsed ? 'is-selected' : '',
+    isBusy ? 'is-disabled' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <>
@@ -142,7 +300,7 @@ export default function PdfImportModal() {
 
       <dialog
         ref={dialogRef}
-        closedby="any"
+        closedby={isBusy ? 'none' : 'any'}
         aria-labelledby={titleId}
         className="dash-dialog"
       >
@@ -154,27 +312,78 @@ export default function PdfImportModal() {
             </p>
           </div>
           <form method="dialog">
-            <button type="submit" className="dash-dialog-close" aria-label="Close import modal">
+            <button
+              type="submit"
+              className="dash-dialog-close"
+              aria-label="Close import modal"
+              disabled={isBusy}
+            >
               Close
             </button>
           </form>
         </div>
 
-        <label className="dash-upload-box">
+        <label
+          htmlFor={fileInputId}
+          className={dropzoneClass}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
           <input
+            ref={fileInputRef}
+            id={fileInputId}
+            className="dash-file-input-hidden"
             type="file"
             accept="application/pdf"
             onChange={handleFileChange}
-            disabled={status === 'parsing' || status === 'importing'}
+            disabled={isBusy}
           />
-          <span>
-            {status === 'parsing'
-              ? parseProgress || 'Reading & masking PDF locally...'
-              : parsed
-                ? `Selected: ${parsed.fileName} (${parsed.pageCount} page${parsed.pageCount === 1 ? '' : 's'})`
-                : 'Choose a bank statement PDF (optional — AA sync comes later)'}
+          <span className="dash-upload-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5Z"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path d="M14 2v5h5M12 18v-6M9.5 14.5 12 12l2.5 2.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <span className="dash-upload-copy">
+            <strong>
+              {status === 'parsing'
+                ? 'Scanning PDF in browser...'
+                : parsed
+                  ? parsed.fileName
+                  : 'Drop your bank statement PDF here'}
+            </strong>
+            <span>
+              {parsed
+                ? `${parsed.pageCount} page${parsed.pageCount === 1 ? '' : 's'}${selectedFileSize ? ` · ${formatBytes(selectedFileSize)}` : ''} · ${parsed.rows.length} candidate transactions`
+                : 'Private local extraction & automatic PII redaction'}
+            </span>
+          </span>
+          <span className="dash-upload-cta">
+            {parsed ? 'Change file' : 'Choose PDF'}
           </span>
         </label>
+
+        {showProgress && (
+          <div className="dash-progress-card" role="status" aria-live="polite">
+            <div className="dash-progress-top">
+              <span className="dash-progress-label">{progress.label || 'Working...'}</span>
+              <span className="dash-progress-pct num">{Math.round(progress.percent)}%</span>
+            </div>
+            <div className="dash-progress-track" aria-hidden="true">
+              <div
+                className="dash-progress-fill"
+                style={{ inlineSize: `${Math.max(4, Math.min(100, progress.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {errorMsg && <p className="dash-dialog-alert is-error">{errorMsg}</p>}
 
@@ -237,24 +446,23 @@ export default function PdfImportModal() {
           </div>
         )}
 
-        {importResult && (
-          <p className="dash-dialog-alert is-success">
-            Imported {importResult.importedCount} new · {importResult.duplicateCount} duplicates skipped ·{' '}
-            {importResult.ruleMatchedCount} matched by rules · {importResult.llmClassifiedCount} classified by TransactionAgent.
-          </p>
-        )}
-
         <div className="dash-dialog-foot">
           <form method="dialog">
-            <button type="submit" className="btn">Cancel</button>
+            <button type="submit" className="btn" disabled={isBusy}>
+              Cancel
+            </button>
           </form>
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!parsed || parsed.rows.length === 0 || status === 'importing' || status === 'parsing' || status === 'done'}
+            disabled={!parsed || parsed.rows.length === 0 || isBusy || clickedImport}
             onClick={handleImport}
           >
-            {status === 'importing' ? 'Classifying & Saving...' : status === 'done' ? 'Imported' : 'Import & Classify'}
+            {status === 'syncing'
+              ? 'Updating view...'
+              : status === 'importing' || clickedImport
+                ? 'Classifying & Saving...'
+                : 'Import & Classify'}
           </button>
         </div>
       </dialog>
