@@ -64,7 +64,7 @@ function computeStatusFromCap(spentPaise, capPaise) {
   return 'On track';
 }
 
-export default function InsightsView({ data }) {
+export default function InsightsView({ data, user }) {
   const router = useRouter();
   const analyzingRef = useRef(false);
 
@@ -269,25 +269,25 @@ export default function InsightsView({ data }) {
   }, [decisionList, decisionTab]);
 
   const badgeText = !data?.ok
-    ? 'Neon DB offline · Auth bypassed'
-    : hasData
-      ? `Mastra AI · ${snapshot?.monthLabel || data.latestMonth} · ${data.totalCount} txns`
-      : 'Neon DB · No transactions yet';
+    ? 'Neon DB offline'
+    : `Mastra AI · ${snapshot?.monthLabel || data.latestMonth} · ${data.totalCount} txns`;
 
   const spendDelta = Number(snapshot?.expenseDeltaPct || 0);
   const spendDeltaGood = spendDelta <= 0;
 
   return (
-    <WorkspaceShell mainId="insights">
+    <WorkspaceShell mainId="insights" user={user}>
       <div className="dash-overview-head">
         <div>
           <h1>AI Financial Insights</h1>
         </div>
         <div className="dash-head-actions">
-          <span className="dash-badge">{badgeText}</span>
-          <PdfImportModal
-            onImportNotice={(msg) => setNotice({ type: 'success', text: msg })}
-          />
+          {(!data?.ok || hasData) && <span className="dash-badge">{badgeText}</span>}
+          {hasData && (
+            <PdfImportModal
+              onImportNotice={(msg) => setNotice({ type: 'success', text: msg })}
+            />
+          )}
           <button
             type="button"
             className="btn btn-primary"
@@ -319,7 +319,11 @@ export default function InsightsView({ data }) {
 
       <div className="dash-bento">
         {!data?.ok || !hasData ? (
-          <WorkspaceEmptyState data={data} />
+          <WorkspaceEmptyState
+            data={data}
+            user={user}
+            onImportNotice={(msg) => setNotice({ type: 'success', text: msg })}
+          />
         ) : (
           <>
             {/* Zone 1: Executive AI Briefing Hero */}

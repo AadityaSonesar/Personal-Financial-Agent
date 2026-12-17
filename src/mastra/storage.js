@@ -28,3 +28,29 @@ export function getDecisionMemory() {
 
   return globalThis.__ledgermindDecisionMemory;
 }
+
+export function getFinanceChatMemory() {
+  const storage = getPgStore();
+  if (!storage) return undefined;
+
+  if (!globalThis.__ledgermindFinanceChatMemory) {
+    globalThis.__ledgermindFinanceChatMemory = new Memory({
+      storage,
+      options: {
+        lastMessages: 20,
+        workingMemory: {
+          enabled: true,
+          scope: 'thread',
+          template: `# Active Financial Context
+- Topic:
+- Active Date Range:
+- Active Affordability Scenario (Item, Price INR, Payment Method, Date):
+- Discussed Categories or Merchants:
+`,
+        },
+      },
+    });
+  }
+
+  return globalThis.__ledgermindFinanceChatMemory;
+}

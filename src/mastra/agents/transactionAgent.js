@@ -9,18 +9,19 @@ export const transactionAgent = new Agent({
   model: FAST_MODEL,
   instructions: `You normalize masked Indian bank statement narrations into clean personal finance records.
 Rules:
+- Preserve the exact string "id" provided for each input item.
 - Never invent or reconstruct masked PII ([MASKED_ACCT], [MASKED_UPI], [MASKED_IFSC], etc.).
-- Infer a short, human-readable merchant name and concise description.
+- Infer a short, human-readable merchant name (under 60 chars) and concise description (under 100 chars).
 - Pick exactly one category from: ${CATEGORIES.join(', ')}.
 - Set isRecurring=true only for obvious repeating bills, rent, salary, or subscriptions.`,
 });
 
-const batchSchema = z.object({
+export const transactionBatchSchema = z.object({
   items: z.array(
     z.object({
-      index: z.number().int(),
-      merchant: z.string().min(1).max(60),
-      description: z.string().min(1).max(100),
+      id: z.string(),
+      merchant: z.string(),
+      description: z.string(),
       category: z.enum(CATEGORIES),
       isRecurring: z.boolean(),
     }),
@@ -38,6 +39,65 @@ function fallbackClassification(row) {
     isRecurring: false,
     usedLlm: false,
   };
+}
+
+export function normalizeClassifiedItem(item, rowFallback) {
+  const idx = Number.parseInt(String(item?.id ?? ''), 10);
+  if (!Number.isInteger(idx)) return null;
+
+  const merchant = String(item?.merchant ?? '').trim().slice(0, 60) || rowFallback?.merchant || 'Merchant';
+  const description =
+    String(item?.description ?? '').trim().slice(0, 100) ||
+    rowFallback?.description ||
+    'Bank Transaction';
+  const category = CATEGORIES.includes(item?.category)
+    ? item.category
+    : rowFallback?.type === 'credit'
+      ? 'Income'
+      : 'Other';
+
+  return {
+    index: idx,
+    merchant,
+    description,
+    category,
+    isRecurring: Boolean(item?.isRecurring),
+    usedLlm: true,
+  };
+}
+
+async function classifyBatchWithRetry(batch, results, isSplitRetry = false) {
+  const byIndex = new Map(batch.map((r) => [r.index, r]));
+  const payload = batch.map((r) => ({
+    id: String(r.index),
+    date: r.date,
+    type: r.type,
+    amountInr: Math.round(r.amountPaise / 100),
+    narration: r.narration,
+  }));
+
+  try {
+    const response = await transactionAgent.generate(
+      `Classify each masked bank transaction below (keeping the exact string "id" for each item) and return JSON matching the schema:\n${JSON.stringify(payload)}`,
+      { structuredOutput: { schema: transactionBatchSchema } },
+    );
+
+    const items = response?.object?.items ?? [];
+    for (const item of items) {
+      const normalized = normalizeClassifiedItem(item, byIndex.get(Number.parseInt(String(item?.id ?? ''), 10)));
+      if (normalized && byIndex.has(normalized.index)) {
+        results.set(normalized.index, normalized);
+      }
+    }
+  } catch (err) {
+    if (!isSplitRetry && batch.length > 5) {
+      const mid = Math.ceil(batch.length / 2);
+      await classifyBatchWithRetry(batch.slice(0, mid), results, true);
+      await classifyBatchWithRetry(batch.slice(mid), results, true);
+      return;
+    }
+    console.warn('[TransactionAgent] Falling back for batch:', err?.message || err);
+  }
 }
 
 export async function classifyWithTransactionAgent(unmatchedRows, { onProgress } = {}) {
@@ -61,7 +121,7 @@ export async function classifyWithTransactionAgent(unmatchedRows, { onProgress }
     return results;
   }
 
-  const BATCH_SIZE = 25;
+  const BATCH_SIZE = 15;
   const totalBatches = Math.ceil(unmatchedRows.length / BATCH_SIZE);
 
   for (let start = 0, batchIndex = 1; start < unmatchedRows.length; start += BATCH_SIZE, batchIndex += 1) {
@@ -73,34 +133,7 @@ export async function classifyWithTransactionAgent(unmatchedRows, { onProgress }
       totalCount: unmatchedRows.length,
     });
 
-    const payload = batch.map((r) => ({
-      index: r.index,
-      date: r.date,
-      type: r.type,
-      amountInr: Math.round(r.amountPaise / 100),
-      narration: r.narration,
-    }));
-
-    try {
-      const response = await transactionAgent.generate(
-        `Classify each masked bank transaction below and return JSON matching the schema:\n${JSON.stringify(payload)}`,
-        { structuredOutput: { schema: batchSchema } },
-      );
-
-      const items = response?.object?.items ?? [];
-      for (const item of items) {
-        results.set(item.index, {
-          index: item.index,
-          merchant: item.merchant.trim(),
-          description: item.description.trim(),
-          category: item.category,
-          isRecurring: item.isRecurring,
-          usedLlm: true,
-        });
-      }
-    } catch (err) {
-      console.warn('[TransactionAgent] Falling back for batch:', err?.message || err);
-    }
+    await classifyBatchWithRetry(batch, results, false);
 
     for (const row of batch) {
       if (!results.has(row.index)) {

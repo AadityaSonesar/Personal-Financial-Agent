@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { isDarkScheme, subscribeTheme } from '../utils/theme.js';
+import BalanceSettingsModal from './BalanceSettingsModal.jsx';
 import ExpenseBreakdownChart from './ExpenseBreakdownChart.jsx';
 import GrowthChart from './GrowthChart.jsx';
 import LiquidGlass from './LiquidGlass.jsx';
@@ -43,11 +44,12 @@ function Sparkline({ data, stroke, fill }) {
   );
 }
 
-export default function Dashboard({ data }) {
+export default function Dashboard({ data, user }) {
   const [dark, setDark] = useState(true);
   const [importNotice, setImportNotice] = useState('');
 
   const hasData = Boolean(data?.ok && data?.hasData);
+  const balances = data?.balances;
   const kpis = data?.kpis ?? [];
   const growthSeries = data?.growthSeries ?? {};
   const expenseCategories = data?.expenseCategories ?? [];
@@ -68,20 +70,32 @@ export default function Dashboard({ data }) {
   );
 
   const badgeText = !data?.ok
-    ? 'Neon DB offline · Auth bypassed'
-    : hasData
-      ? `Neon DB · ${totalCount} txns · ${latestMonthLabel}`
-      : 'Neon DB · No transactions yet';
+    ? 'Neon DB offline'
+    : `Neon DB · ${totalCount} txns · ${latestMonthLabel}`;
+
+  const handleBalanceSaved = (b) =>
+    setImportNotice(
+      `Updated available bank balance (${b?.availableBankBalanceFormatted || 'Not set'}) and protected reserve (${b?.protectedReserveFormatted || 'Not set'}).`,
+    );
 
   return (
-    <WorkspaceShell mainId="overview">
+    <WorkspaceShell mainId="overview" user={user}>
       <div className="dash-overview-head">
         <div>
           <h1>Overview</h1>
         </div>
         <div className="dash-head-actions">
-          <span className="dash-badge">{badgeText}</span>
-          <PdfImportModal onImportNotice={setImportNotice} />
+          {(!data?.ok || hasData) && <span className="dash-badge">{badgeText}</span>}
+          {hasData && (
+            <>
+              <BalanceSettingsModal
+                initialBalances={balances}
+                onSaved={handleBalanceSaved}
+              />
+              <PdfImportModal onImportNotice={setImportNotice} />
+            </>
+          )}
+          <Link href="/assistant" className="btn btn-primary">Ask AI Assistant</Link>
           <Link href="/insights" className="btn">AI Insights</Link>
           <Link href="/transactions" className="btn">Transactions</Link>
         </div>
@@ -103,11 +117,23 @@ export default function Dashboard({ data }) {
 
       <div className="dash-bento">
         {!data?.ok || !hasData ? (
-          <WorkspaceEmptyState data={data} />
+          <WorkspaceEmptyState
+            data={data}
+            user={user}
+            balances={balances}
+            onImportNotice={setImportNotice}
+            onBalanceSaved={handleBalanceSaved}
+          />
         ) : (
           <>
             {kpis.map((kpi) => {
               const stroke = kpi.tone === 'red' ? palette.red : palette.green;
+              const isConfiguredBalance = kpi.id === 'balance' && balances?.balancesConfigured;
+              const displayLabel = isConfiguredBalance ? 'Available Bank Balance' : kpi.label;
+              const displayValue = isConfiguredBalance
+                ? balances.availableBankBalanceFormatted
+                : kpi.value;
+              const displayDelta = isConfiguredBalance ? 'Configured' : kpi.delta;
               return (
                 <LiquidGlass
                   key={kpi.id}
@@ -120,11 +146,11 @@ export default function Dashboard({ data }) {
                 >
                   <div className="dash-kpi-top">
                     <div>
-                      <span className="dash-kpi-label">{kpi.label}</span>
+                      <span className="dash-kpi-label">{displayLabel}</span>
                       <div className="dash-kpi-value-row">
-                        <strong className="dash-kpi-value num">{kpi.value}</strong>
-                        <span className={`dash-delta num ${kpi.positive ? 'pos' : 'neg'}`}>
-                          {kpi.delta}
+                        <strong className="dash-kpi-value num">{displayValue}</strong>
+                        <span className={`dash-delta num ${kpi.positive || isConfiguredBalance ? 'pos' : 'neg'}`}>
+                          {displayDelta}
                         </span>
                       </div>
                     </div>
@@ -148,18 +174,18 @@ export default function Dashboard({ data }) {
                 radius={18}
               >
                 <div className="dash-quick-top">
-                  <span className="dash-eyebrow">Mastra Multi-Agent Workspace</span>
+                  <span className="dash-eyebrow">AI Insights</span>
                   <span className="dash-quick-arrow" aria-hidden="true">→</span>
                 </div>
-                <h3>AI Insights &amp; Budget Calibration</h3>
+                <h3>Get AI Insights</h3>
                 <p>
-                  Run HabitAnalyst, BudgetAgent, and DecisionAdvisor on your {latestMonthLabel} cashflow, adjust monthly caps, and review savings actions.
+                  Review your {latestMonthLabel} spending habits, calibrate monthly budgets, and see personalized savings actions.
                 </p>
               </LiquidGlass>
 
               <LiquidGlass
                 as={Link}
-                href="/transactions"
+                href="/assistant"
                 className="dash-glass-card dash-quick-card"
                 variant="regular"
                 refractive={false}
@@ -167,12 +193,12 @@ export default function Dashboard({ data }) {
                 radius={18}
               >
                 <div className="dash-quick-top">
-                  <span className="dash-eyebrow">Full Ledger · Top 50 / Page</span>
+                  <span className="dash-eyebrow">AI Assistant</span>
                   <span className="dash-quick-arrow" aria-hidden="true">→</span>
                 </div>
-                <h3>Browse All {totalCount} Transactions</h3>
+                <h3>Chat with Finance Assistant</h3>
                 <p>
-                  Search across masked bank narrations, filter by category, sort by amount, and paginate 50 entries at a time with zero lag.
+                  Ask about purchases, budgets, recurring bills, or cash flow — like &ldquo;Can I afford a ₹60,000 laptop?&rdquo;
                 </p>
               </LiquidGlass>
             </div>

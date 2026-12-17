@@ -494,8 +494,57 @@ export function extractCandidateRowsFromPages(pages) {
         narration: c.narration,
         amountPaise: c.amountPaise,
         type,
+        balancePaise: Number.isFinite(c.balancePaise) ? c.balancePaise : null,
       };
     });
+}
+
+/**
+ * Extracts explicit closing/available bank balance from statement summary lines,
+ * or falls back to the running balance on the chronologically latest transaction row.
+ * Never invents a balance when absent.
+ */
+export function extractClosingBalanceFromStatement({ maskedText, rows } = {}) {
+  const lines = String(maskedText ?? '').split(/\r?\n/);
+  const CLOSING_RE = /\b(closing\s*bal(?:ance)?|available\s*bal(?:ance)?|ending\s*bal(?:ance)?|ledger\s*bal(?:ance)?)\b/i;
+
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim();
+    if (!line || !CLOSING_RE.test(line)) continue;
+    const amtMatches = Array.from(
+      line.matchAll(
+        /(?:₹|INR|Rs\.?)\s*(\d[\d,]*(?:\.\d{1,2})?)|(\d{1,3}(?:,\d{2,3})*\.\d{1,2}|\d+\.\d{1,2}|\d{1,3}(?:,\d{2,3})+)/gi,
+      ),
+    );
+    if (amtMatches.length > 0) {
+      const lastMatch = amtMatches[amtMatches.length - 1];
+      const lastToken = lastMatch[1] || lastMatch[2];
+      const val = Number.parseFloat(String(lastToken).replace(/,/g, ''));
+      if (Number.isFinite(val) && val >= 0) {
+        return {
+          closingBalancePaise: Math.round(val * 100),
+          source: 'summary_line',
+        };
+      }
+    }
+  }
+
+  let bestRow = null;
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!Number.isFinite(r?.balancePaise) || r.balancePaise < 0) continue;
+    if (!bestRow || String(r.date || '') >= String(bestRow.date || '')) {
+      bestRow = r;
+    }
+  }
+
+  if (bestRow) {
+    return {
+      closingBalancePaise: Math.round(bestRow.balancePaise),
+      source: 'latest_row_balance',
+    };
+  }
+
+  return { closingBalancePaise: null, source: null };
 }
 
 export function extractCandidateRows(maskedText) {

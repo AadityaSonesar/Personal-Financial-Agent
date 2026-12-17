@@ -3,7 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.js';
 import { budgets, decisions, transactions } from '../../db/schema.js';
-import { DEFAULT_USER_ID } from '../../lib/auth.js';
+import { assertAuthenticatedUserId } from '../../lib/auth.js';
 import { computeFinancialMetrics } from '../../server/finance/metrics.js';
 import { runBudgetCalibration } from '../agents/budgetAgent.js';
 import { runDecisionAdvisor } from '../agents/decisionAdvisorAgent.js';
@@ -37,7 +37,7 @@ const decisionItemSchema = z.object({
 });
 
 const workflowInputSchema = z.object({
-  userId: z.string().default(DEFAULT_USER_ID),
+  userId: z.string().min(1),
 });
 
 const metricsOutputSchema = z.object({
@@ -84,7 +84,7 @@ const computeMetricsStep = createStep({
   inputSchema: workflowInputSchema,
   outputSchema: metricsOutputSchema,
   execute: async ({ inputData }) => {
-    const userId = inputData.userId || DEFAULT_USER_ID;
+    const userId = assertAuthenticatedUserId(inputData.userId);
 
     const [txRows, existingBudgets, pastDecisions] = await Promise.all([
       db

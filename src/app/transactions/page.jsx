@@ -1,5 +1,7 @@
+import { redirect } from 'next/navigation';
 import '../../styles/dashboard.css';
 import TransactionsView from '../../components/TransactionsView.jsx';
+import { getAuthenticatedUser } from '../../lib/auth.js';
 import { getTransactionsPage } from '../../lib/dashboardData.js';
 
 export const metadata = {
@@ -8,6 +10,20 @@ export const metadata = {
 };
 
 export default async function TransactionsPage() {
-  const initialData = await getTransactionsPage({ page: 1, limit: 50 });
-  return <TransactionsView initialData={initialData} />;
+  const session = await getAuthenticatedUser().catch(() => null);
+  if (!session?.userId) {
+    redirect('/login?next=/transactions');
+  }
+
+  const initialData = await getTransactionsPage({
+    userId: session.userId,
+    page: 1,
+    limit: 50,
+  });
+  const user = {
+    uid: session.userId,
+    email: session.email,
+    name: session.name,
+  };
+  return <TransactionsView initialData={initialData} user={user} />;
 }

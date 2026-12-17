@@ -1,5 +1,7 @@
+import { redirect } from 'next/navigation';
 import '../../styles/dashboard.css';
 import Dashboard from '../../components/Dashboard.jsx';
+import { getAuthenticatedUser } from '../../lib/auth.js';
 import { getOverviewData } from '../../lib/dashboardData.js';
 
 export const metadata = {
@@ -8,6 +10,16 @@ export const metadata = {
 };
 
 export default async function DashboardPage() {
-  const data = await getOverviewData();
-  return <Dashboard data={data} />;
+  const session = await getAuthenticatedUser().catch(() => null);
+  if (!session?.userId) {
+    redirect('/login?next=/dashboard');
+  }
+
+  const data = await getOverviewData(session.userId);
+  const user = {
+    uid: session.userId,
+    email: session.email,
+    name: session.name,
+  };
+  return <Dashboard data={data} user={user} />;
 }

@@ -7,7 +7,9 @@ import {
   computeBudgetStatus,
   computeFinancialMetrics,
 } from '../server/finance/metrics.js';
-import { DEFAULT_USER_ID } from './auth.js';
+import { getAccountBalances } from '../server/finance/cashflowService.js';
+import { getDefaultFinanceRepository } from '../server/finance/repository.js';
+import { assertAuthenticatedUserId } from './auth.js';
 import { buildDashboardViewModel } from './dashboardViewModel.js';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -108,7 +110,8 @@ function formatInsightsArtifacts(metrics, budgetRows, decisionRows) {
   return { monthBudgets, monthDecisions };
 }
 
-export async function getDashboardData(userId = DEFAULT_USER_ID) {
+export async function getDashboardData(userId) {
+  const safeUserId = assertAuthenticatedUserId(userId);
   await connection();
 
   try {
@@ -127,7 +130,7 @@ export async function getDashboardData(userId = DEFAULT_USER_ID) {
           status: transactions.status,
         })
         .from(transactions)
-        .where(eq(transactions.userId, userId))
+        .where(eq(transactions.userId, safeUserId))
         .orderBy(desc(transactions.date), desc(transactions.createdAt)),
       db
         .select({
@@ -139,7 +142,7 @@ export async function getDashboardData(userId = DEFAULT_USER_ID) {
           rationale: budgets.rationale,
         })
         .from(budgets)
-        .where(eq(budgets.userId, userId)),
+        .where(eq(budgets.userId, safeUserId)),
       db
         .select({
           id: decisions.id,
@@ -151,7 +154,7 @@ export async function getDashboardData(userId = DEFAULT_USER_ID) {
           createdAt: decisions.createdAt,
         })
         .from(decisions)
-        .where(eq(decisions.userId, userId))
+        .where(eq(decisions.userId, safeUserId))
         .orderBy(desc(decisions.createdAt)),
     ]);
 
@@ -174,36 +177,42 @@ export async function getDashboardData(userId = DEFAULT_USER_ID) {
   }
 }
 
-export async function getOverviewData(userId = DEFAULT_USER_ID) {
+export async function getOverviewData(userId) {
+  const safeUserId = assertAuthenticatedUserId(userId);
   await connection();
 
   try {
-    const rows = await db
-      .select({
-        date: transactions.date,
-        description: transactions.description,
-        merchant: transactions.merchant,
-        category: transactions.category,
-        type: transactions.type,
-        amountPaise: transactions.amountPaise,
-        status: transactions.status,
-      })
-      .from(transactions)
-      .where(eq(transactions.userId, userId))
-      .orderBy(desc(transactions.date), desc(transactions.createdAt));
+    const [rows, balances] = await Promise.all([
+      db
+        .select({
+          date: transactions.date,
+          description: transactions.description,
+          merchant: transactions.merchant,
+          category: transactions.category,
+          type: transactions.type,
+          amountPaise: transactions.amountPaise,
+          status: transactions.status,
+        })
+        .from(transactions)
+        .where(eq(transactions.userId, safeUserId))
+        .orderBy(desc(transactions.date), desc(transactions.createdAt)),
+      getAccountBalances(getDefaultFinanceRepository(), safeUserId).catch(() => null),
+    ]);
 
     const viewModel = buildDashboardViewModel(rows, { includeTransactions: false });
 
     return {
       ok: true,
       ...viewModel,
+      balances,
     };
   } catch (err) {
     return buildDbErrorResponse(err);
   }
 }
 
-export async function getInsightsData(userId = DEFAULT_USER_ID) {
+export async function getInsightsData(userId) {
+  const safeUserId = assertAuthenticatedUserId(userId);
   await connection();
 
   try {
@@ -218,7 +227,7 @@ export async function getInsightsData(userId = DEFAULT_USER_ID) {
           isRecurring: transactions.isRecurring,
         })
         .from(transactions)
-        .where(eq(transactions.userId, userId)),
+        .where(eq(transactions.userId, safeUserId)),
       db
         .select({
           id: budgets.id,
@@ -229,7 +238,7 @@ export async function getInsightsData(userId = DEFAULT_USER_ID) {
           rationale: budgets.rationale,
         })
         .from(budgets)
-        .where(eq(budgets.userId, userId)),
+        .where(eq(budgets.userId, safeUserId)),
       db
         .select({
           id: decisions.id,
@@ -241,7 +250,7 @@ export async function getInsightsData(userId = DEFAULT_USER_ID) {
           createdAt: decisions.createdAt,
         })
         .from(decisions)
-        .where(eq(decisions.userId, userId))
+        .where(eq(decisions.userId, safeUserId))
         .orderBy(desc(decisions.createdAt)),
     ]);
 
@@ -290,13 +299,14 @@ export async function getInsightsData(userId = DEFAULT_USER_ID) {
 }
 
 export async function getTransactionsPage({
-  userId = DEFAULT_USER_ID,
+  userId,
   page = 1,
   limit = 50,
   search = '',
   category = 'All',
   sort = 'newest',
 } = {}) {
+  const safeUserId = assertAuthenticatedUserId(userId);
   await connection();
 
   try {
@@ -305,7 +315,7 @@ export async function getTransactionsPage({
     const trimmedSearch = String(search ?? '').trim();
     const safeCategory = String(category ?? 'All').trim() || 'All';
 
-    const filters = [eq(transactions.userId, userId)];
+    const filters = [eq(transactions.userId, safeUserId)];
     if (safeCategory !== 'All') {
       filters.push(eq(transactions.category, safeCategory));
     }
@@ -331,11 +341,11 @@ export async function getTransactionsPage({
 
     const [filteredCountRes, totalCountRes, categoryRows, initialRows] = await Promise.all([
       db.select({ total: count() }).from(transactions).where(whereClause),
-      db.select({ total: count() }).from(transactions).where(eq(transactions.userId, userId)),
+      db.select({ total: count() }).from(transactions).where(eq(transactions.userId, safeUserId)),
       db
         .selectDistinct({ category: transactions.category })
         .from(transactions)
-        .where(eq(transactions.userId, userId)),
+        .where(eq(transactions.userId, safeUserId)),
       db
         .select({
           id: transactions.id,

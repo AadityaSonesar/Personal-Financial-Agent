@@ -106,7 +106,10 @@ export default function PdfImportModal({ onImported, onImportNotice }) {
     pendingAutoCloseRef.current = null;
     importingRef.current = false;
 
-    const summary = `Imported ${result.importedCount} new · ${result.duplicateCount} duplicates skipped · ${result.ruleMatchedCount} matched by rules · ${result.llmClassifiedCount} classified by TransactionAgent.`;
+    const balanceNote = result.closingBalanceUpdated
+      ? ` · Updated bank balance to ${formatINR(result.closingBalancePaise)}`
+      : '';
+    const summary = `Imported ${result.importedCount} new · ${result.duplicateCount} duplicates skipped · ${result.ruleMatchedCount} matched by rules · ${result.llmClassifiedCount} classified by TransactionAgent${balanceNote}.`;
     setProgress({ percent: 100, label: 'Done!' });
     onImportNotice?.(summary);
 
@@ -206,6 +209,7 @@ export default function PdfImportModal({ onImported, onImportNotice }) {
         },
         body: JSON.stringify({
           fileName: parsed.fileName,
+          closingBalancePaise: parsed.closingBalancePaise ?? null,
           rows: parsed.rows,
         }),
       });
@@ -399,6 +403,11 @@ export default function PdfImportModal({ onImported, onImportNotice }) {
               <span className="dash-badge">
                 {parsed.rows.length} candidate transaction{parsed.rows.length === 1 ? '' : 's'}
               </span>
+              {parsed.closingBalancePaise != null && (
+                <span className="dash-badge">
+                  Closing balance: {formatINR(parsed.closingBalancePaise)}
+                </span>
+              )}
               {activeRedactions.map(([key, label]) => (
                 <span key={key} className="dash-badge">
                   {parsed.redactionCounts[key]} {label}

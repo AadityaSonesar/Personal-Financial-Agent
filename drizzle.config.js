@@ -1,6 +1,12 @@
 import { defineConfig } from 'drizzle-kit';
 
 try {
+  process.loadEnvFile('.env');
+} catch {
+  // Ignore when .env is absent
+}
+
+try {
   process.loadEnvFile('.env.local');
 } catch {
   // Ignore when env vars are injected directly by host environment

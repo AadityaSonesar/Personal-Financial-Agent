@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { DEFAULT_USER_ID } from '../../../../lib/auth.js';
+import { requireAuthenticatedUser, UnauthorizedError } from '../../../../lib/auth.js';
 import { ingestMaskedTransactions } from '../../../../server/finance/ingest.js';
 
 const importSchema = z.object({
   fileName: z.string().min(1).max(200).default('statement.pdf'),
+  closingBalancePaise: z.number().int().min(0).nullable().optional(),
   rows: z
     .array(
       z.object({
@@ -12,6 +13,7 @@ const importSchema = z.object({
         narration: z.string().min(1).max(500),
         amountPaise: z.number().int().positive(),
         type: z.enum(['credit', 'debit']),
+        balancePaise: z.number().int().min(0).nullable().optional(),
       }),
     )
     .min(1)
@@ -19,6 +21,16 @@ const importSchema = z.object({
 });
 
 export async function POST(request) {
+  let session;
+  try {
+    session = await requireAuthenticatedUser(request);
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 401 });
+    }
+    return NextResponse.json({ ok: false, error: 'Authentication failed.' }, { status: 401 });
+  }
+
   let body;
   try {
     body = await request.json();
@@ -46,10 +58,11 @@ export async function POST(request) {
   if (!wantsNdjson) {
     try {
       const result = await ingestMaskedTransactions({
-        userId: DEFAULT_USER_ID,
+        userId: session.userId,
         fileName: parsed.data.fileName,
         source: 'pdf',
         rows: parsed.data.rows,
+        closingBalancePaise: parsed.data.closingBalancePaise ?? null,
       });
 
       return NextResponse.json({ ok: true, ...result });
@@ -75,10 +88,11 @@ export async function POST(request) {
 
       try {
         const result = await ingestMaskedTransactions({
-          userId: DEFAULT_USER_ID,
+          userId: session.userId,
           fileName: parsed.data.fileName,
           source: 'pdf',
           rows: parsed.data.rows,
+          closingBalancePaise: parsed.data.closingBalancePaise ?? null,
           onProgress: async (evt) => {
             emit({ type: 'progress', ...evt });
           },

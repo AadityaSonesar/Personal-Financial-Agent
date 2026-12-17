@@ -1,6 +1,6 @@
 import { Agent } from '@mastra/core/agent';
 import { z } from 'zod';
-import { DEFAULT_USER_ID } from '../../lib/auth.js';
+import { assertAuthenticatedUserId } from '../../lib/auth.js';
 import { REASONING_MODEL } from '../models.js';
 import { getDecisionMemory } from '../storage.js';
 
@@ -76,8 +76,9 @@ export async function runDecisionAdvisor({
   habit,
   budgets,
   pastDecisions = [],
-  userId = DEFAULT_USER_ID,
+  userId,
 }) {
+  const safeUserId = assertAuthenticatedUserId(userId);
   const fallback = buildDeterministicDecisions({ metrics, budgets });
   if (!metrics?.hasData) return [];
 
@@ -109,8 +110,8 @@ export async function runDecisionAdvisor({
     ...(memory
       ? {
           memory: {
-            resource: userId,
-            thread: `decisions-${userId}`,
+            resource: safeUserId,
+            thread: `decisions-${safeUserId}`,
           },
         }
       : {}),

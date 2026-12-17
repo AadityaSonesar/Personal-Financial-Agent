@@ -2,10 +2,20 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db } from '../../../db/index.js';
 import { budgets, decisions, statements, transactions } from '../../../db/schema.js';
-import { DEFAULT_USER_ID } from '../../../lib/auth.js';
+import { requireAuthenticatedUser, UnauthorizedError } from '../../../lib/auth.js';
 import { getTransactionsPage } from '../../../lib/dashboardData.js';
 
 export async function GET(request) {
+  let session;
+  try {
+    session = await requireAuthenticatedUser(request);
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 401 });
+    }
+    return NextResponse.json({ ok: false, error: 'Authentication failed.' }, { status: 401 });
+  }
+
   try {
     const { searchParams } = new URL(request.url);
     const page = searchParams.get('page') || '1';
@@ -15,7 +25,7 @@ export async function GET(request) {
     const sort = searchParams.get('sort') || 'newest';
 
     const data = await getTransactionsPage({
-      userId: DEFAULT_USER_ID,
+      userId: session.userId,
       page,
       limit,
       search,
@@ -33,17 +43,27 @@ export async function GET(request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request) {
+  let session;
+  try {
+    session = await requireAuthenticatedUser(request);
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 401 });
+    }
+    return NextResponse.json({ ok: false, error: 'Authentication failed.' }, { status: 401 });
+  }
+
   try {
     const deleted = await db
       .delete(transactions)
-      .where(eq(transactions.userId, DEFAULT_USER_ID))
+      .where(eq(transactions.userId, session.userId))
       .returning({ id: transactions.id });
 
     await Promise.all([
-      db.delete(statements).where(eq(statements.userId, DEFAULT_USER_ID)),
-      db.delete(budgets).where(eq(budgets.userId, DEFAULT_USER_ID)),
-      db.delete(decisions).where(eq(decisions.userId, DEFAULT_USER_ID)),
+      db.delete(statements).where(eq(statements.userId, session.userId)),
+      db.delete(budgets).where(eq(budgets.userId, session.userId)),
+      db.delete(decisions).where(eq(decisions.userId, session.userId)),
     ]);
 
     return NextResponse.json({

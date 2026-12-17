@@ -3,13 +3,23 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../../../db/index.js';
 import { budgets } from '../../../../db/schema.js';
-import { DEFAULT_USER_ID } from '../../../../lib/auth.js';
+import { requireAuthenticatedUser, UnauthorizedError } from '../../../../lib/auth.js';
 
 const patchSchema = z.object({
   overridePaise: z.number().int().positive().nullable(),
 });
 
 export async function PATCH(request, { params }) {
+  let session;
+  try {
+    session = await requireAuthenticatedUser(request);
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 401 });
+    }
+    return NextResponse.json({ ok: false, error: 'Authentication failed.' }, { status: 401 });
+  }
+
   try {
     const { id } = await params;
     const body = await request.json();
@@ -25,7 +35,7 @@ export async function PATCH(request, { params }) {
     const updated = await db
       .update(budgets)
       .set({ overridePaise: parsed.data.overridePaise })
-      .where(and(eq(budgets.id, id), eq(budgets.userId, DEFAULT_USER_ID)))
+      .where(and(eq(budgets.id, id), eq(budgets.userId, session.userId)))
       .returning();
 
     if (updated.length === 0) {

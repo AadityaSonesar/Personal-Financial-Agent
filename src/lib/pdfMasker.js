@@ -1,4 +1,9 @@
-import { extractCandidateRows, extractCandidateRowsFromPages, maskPii } from './piiMasking.js';
+import {
+  extractCandidateRows,
+  extractCandidateRowsFromPages,
+  extractClosingBalanceFromStatement,
+  maskPii,
+} from './piiMasking.js';
 
 function tokensToLinesText(tokens) {
   const rows = [];
@@ -274,6 +279,8 @@ export async function extractAndMaskPdf(file, { onProgress } = {}) {
     rows = extractCandidateRows(maskedText);
   }
 
+  const balanceInfo = extractClosingBalanceFromStatement({ maskedText, rows });
+
   onProgress?.({
     stage: 'mask',
     percent: 100,
@@ -288,5 +295,7 @@ export async function extractAndMaskPdf(file, { onProgress } = {}) {
     redactionCounts: counts,
     totalRedactions,
     rows,
+    closingBalancePaise: balanceInfo.closingBalancePaise,
+    closingBalanceSource: balanceInfo.source,
   };
 }

@@ -10,7 +10,7 @@ import WorkspaceShell, { WorkspaceEmptyState } from './WorkspaceShell.jsx';
 const formatINR = (n) => `₹${Math.round(Math.abs(n)).toLocaleString('en-IN')}`;
 const PAGE_LIMIT = 50;
 
-export default function TransactionsView({ initialData }) {
+export default function TransactionsView({ initialData, user }) {
   const router = useRouter();
   const deletingRef = useRef(false);
   const abortRef = useRef(null);
@@ -167,23 +167,23 @@ export default function TransactionsView({ initialData }) {
   const endItem = Math.min(pagination.totalCount, pagination.page * PAGE_LIMIT);
 
   const badgeText = !data?.ok
-    ? 'Neon DB offline · Auth bypassed'
-    : hasData
-      ? `Top ${PAGE_LIMIT}/page · ${pagination.totalAllCount} total txns`
-      : 'Neon DB · No transactions yet';
+    ? 'Neon DB offline'
+    : `Top ${PAGE_LIMIT}/page · ${pagination.totalAllCount} total txns`;
 
   return (
-    <WorkspaceShell mainId="transactions">
+    <WorkspaceShell mainId="transactions" user={user}>
       <div className="dash-overview-head">
         <div>
           <h1>Transactions</h1>
         </div>
         <div className="dash-head-actions">
-          <span className="dash-badge">{badgeText}</span>
-          <PdfImportModal
-            onImported={handleImported}
-            onImportNotice={setImportNotice}
-          />
+          {(!data?.ok || hasData) && <span className="dash-badge">{badgeText}</span>}
+          {hasData && (
+            <PdfImportModal
+              onImported={handleImported}
+              onImportNotice={setImportNotice}
+            />
+          )}
           <button
             type="button"
             className="btn dash-btn-danger"
@@ -213,7 +213,12 @@ export default function TransactionsView({ initialData }) {
 
       <div className="dash-bento">
         {!data?.ok || !hasData ? (
-          <WorkspaceEmptyState data={data} />
+          <WorkspaceEmptyState
+            data={data}
+            user={user}
+            onImported={handleImported}
+            onImportNotice={setImportNotice}
+          />
         ) : (
           <LiquidGlass
             as="section"

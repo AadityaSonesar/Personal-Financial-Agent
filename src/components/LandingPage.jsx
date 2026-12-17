@@ -2,7 +2,6 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { getStartRoute } from '../lib/auth.js';
 import FluidCursor from './FluidCursor.jsx';
 import Navbar from './Navbar.jsx';
 import Hero from './Hero.jsx';
@@ -14,10 +13,10 @@ import CtaSection from './CtaSection.jsx';
 import Footer from './Footer.jsx';
 import useScrollReveal from '../hooks/useScrollReveal.js';
 
-export default function LandingPage() {
+export default function LandingPage({ isAuthenticated = false }) {
   const router = useRouter();
   useScrollReveal();
-  const openGetStarted = () => router.push(getStartRoute());
+  const openGetStarted = () => router.push(isAuthenticated ? '/dashboard' : '/login');
 
   useEffect(() => {
     if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {

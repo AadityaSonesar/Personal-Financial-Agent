@@ -8,6 +8,7 @@ html {
   -webkit-text-size-adjust: 100%;
   accent-color: var(--color-accent-red);
   scroll-padding-block-start: 6rem;
+  overflow-x: clip;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -178,6 +179,8 @@ a:hover {
 /* ---------- Navbar (modern-web-guidance: navbar, shrinking-header-on-scroll) ---------- */
 #root {
   position: relative;
+  max-inline-size: 100%;
+  overflow-x: clip;
 }
 
 .page-bg {
@@ -456,7 +459,7 @@ a:hover {
 
 .mini-panel.lg-surface {
   background: transparent;
-  border-color: transparent;
+  border: 0;
   box-shadow: none;
 }
 
@@ -934,7 +937,7 @@ dialog::backdrop {
 }
 
 .chart-scroll {
-  overflow-x: auto;
+  overflow-x: clip;
   max-inline-size: 100%;
   border-radius: var(--radius-control);
 }
@@ -942,7 +945,7 @@ dialog::backdrop {
 .chart-svg {
   display: block;
   inline-size: 100%;
-  min-inline-size: 560px;
+  min-inline-size: 0;
   block-size: auto;
 }
 

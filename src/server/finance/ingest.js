@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db/index.js';
 import { merchantRules, statements, transactions } from '../../db/schema.js';
-import { DEFAULT_USER_ID } from '../../lib/auth.js';
+import { assertAuthenticatedUserId } from '../../lib/auth.js';
 import { maskPii } from '../../lib/piiMasking.js';
 import { classifyWithTransactionAgent } from '../../mastra/agents/transactionAgent.js';
+import { getDefaultFinanceRepository } from './repository.js';
 import { classifyByRules, normalizeMerchantKey } from './rules.js';
 
 function buildTxHash(userId, date, type, amountPaise, narration) {
@@ -17,12 +18,14 @@ function buildTxHash(userId, date, type, amountPaise, narration) {
 }
 
 export async function ingestMaskedTransactions({
-  userId = DEFAULT_USER_ID,
+  userId,
   fileName = 'statement.pdf',
   source = 'pdf',
   rows,
+  closingBalancePaise = null,
   onProgress,
 }) {
+  const safeUserId = assertAuthenticatedUserId(userId);
   if (!Array.isArray(rows) || rows.length === 0) {
     return {
       importedCount: 0,
@@ -63,14 +66,14 @@ export async function ingestMaskedTransactions({
         category: merchantRules.category,
       })
       .from(merchantRules)
-      .where(eq(merchantRules.userId, userId)),
+      .where(eq(merchantRules.userId, safeUserId)),
     db
       .select({
         date: transactions.date,
         merchant: transactions.merchant,
       })
       .from(transactions)
-      .where(eq(transactions.userId, userId)),
+      .where(eq(transactions.userId, safeUserId)),
   ]);
 
   const classified = new Array(sanitized.length);
@@ -118,7 +121,7 @@ export async function ingestMaskedTransactions({
       if (pattern.length >= 3 && !seenNewPatterns.has(pattern)) {
         seenNewPatterns.add(pattern);
         newRules.push({
-          userId,
+          userId: safeUserId,
           pattern,
           merchant: hit.merchant,
           category: hit.category,
@@ -167,7 +170,7 @@ export async function ingestMaskedTransactions({
     const mKey = String(info?.merchant ?? '').toLowerCase().trim();
     const multiMonth = (merchantMonths.get(mKey)?.size ?? 0) >= 2;
     return {
-      userId,
+      userId: safeUserId,
       date: row.date,
       description: info?.description || row.narration.slice(0, 80),
       merchant: info?.merchant || 'Merchant',
@@ -177,7 +180,7 @@ export async function ingestMaskedTransactions({
       isRecurring: Boolean(info?.isRecurring || multiMonth),
       source,
       status: 'completed',
-      hash: buildTxHash(userId, row.date, row.type, row.amountPaise, row.narration),
+      hash: buildTxHash(safeUserId, row.date, row.type, row.amountPaise, row.narration),
     };
   });
 
@@ -209,13 +212,25 @@ export async function ingestMaskedTransactions({
 
   if (importedCount > 0) {
     await db.insert(statements).values({
-      userId,
+      userId: safeUserId,
       fileName: String(fileName).slice(0, 200),
       source,
       periodStart,
       periodEnd,
       rowCount: importedCount,
     });
+  }
+
+  let closingBalanceUpdated = false;
+  let savedClosingBalancePaise = null;
+  if (Number.isFinite(closingBalancePaise) && closingBalancePaise >= 0) {
+    const roundedBalance = Math.round(closingBalancePaise);
+    await getDefaultFinanceRepository().upsertFinancialProfile(safeUserId, {
+      availableCashPaise: roundedBalance,
+      ledgerBalancePaise: roundedBalance,
+    });
+    closingBalanceUpdated = true;
+    savedClosingBalancePaise = roundedBalance;
   }
 
   await onProgress?.({
@@ -233,5 +248,7 @@ export async function ingestMaskedTransactions({
     serverRedactions,
     periodStart,
     periodEnd,
+    closingBalanceUpdated,
+    closingBalancePaise: savedClosingBalancePaise,
   };
 }
